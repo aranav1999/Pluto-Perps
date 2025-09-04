@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { View, Text, TouchableOpacity, Switch, StyleSheet, Platform, SafeAreaView } from 'react-native';
+import { View, Text, TouchableOpacity, Switch, StyleSheet, Platform } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import COLORS from '@/assets/colors';
 import Icons from '@/assets/svgs';
@@ -15,6 +16,7 @@ const SettingsScreen: React.FC = () => {
     const [isBiometricEnabled, setIsBiometricEnabled] = useState(false);
     const [isBiometricSupported, setIsBiometricSupported] = useState(false);
     const [isBiometricTogglePending, setIsBiometricTogglePending] = useState(false);
+    const [isLoggingOut, setIsLoggingOut] = useState(false);
     const [currentLanguage, setCurrentLanguage] = useState<'en' | 'zh'>(
         (i18n?.language as 'en' | 'zh') || 'en'
     );
@@ -67,12 +69,22 @@ const SettingsScreen: React.FC = () => {
         navigation.goBack();
     };
 
-    const handleLogout = () => {
-        logout();
+    const handleLogout = async () => {
+        setIsLoggingOut(true);
+        try {
+            // ✅ COORDINATED LOGOUT: Use smooth logout flow
+            await logout();
+            
+            // ✅ Note: Don't reset setIsLoggingOut here as navigation will change screen
+            // The logout function handles navigation which will unmount this component
+        } catch (error) {
+            console.error('[SettingsScreen] Logout error:', error);
+            setIsLoggingOut(false);
+        }
     };
 
     return (
-        <SafeAreaView style={styles.container}>
+        <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
             <View style={styles.header}>
                 <TouchableOpacity onPress={handleBack} style={styles.backButton}>
                     <Icons.ArrowLeft width={22} height={22} color={COLORS.white} />
@@ -100,7 +112,7 @@ const SettingsScreen: React.FC = () => {
                     </View>
                 )}
 
-                <View style={styles.row}>
+                {/* <View style={styles.row}>
                     <View style={styles.rowLeft}>
                         <Icons.TranslateIcon width={18} height={18} color={COLORS.white} />
                         <Text style={styles.rowText}>Switch to Chinese</Text>
@@ -113,7 +125,7 @@ const SettingsScreen: React.FC = () => {
                         ios_backgroundColor={'rgba(255,255,255,0.12)'}
                         style={styles.switch}
                     />
-                </View>
+                </View> */}
 
                 <TouchableOpacity style={styles.row} onPress={handlePrivacyPolicy} activeOpacity={0.7}>
                     <View style={styles.rowLeft}>
@@ -129,10 +141,10 @@ const SettingsScreen: React.FC = () => {
                     </View>
                 </TouchableOpacity>
 
-                <TouchableOpacity style={styles.row} onPress={handleLogout} activeOpacity={0.7}>
+                <TouchableOpacity style={styles.row} onPress={handleLogout} activeOpacity={0.7} disabled={isLoggingOut}>
                     <View style={styles.rowLeft}>
                         <Icons.LogoutCircleIcon width={20} height={20} color={COLORS.white} />
-                        <Text style={styles.rowText}>Log Out</Text>
+                        <Text style={styles.rowText}>{isLoggingOut ? 'Logging out...' : 'Log Out'}</Text>
                     </View>
                 </TouchableOpacity>
             </View>

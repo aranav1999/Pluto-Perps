@@ -24,7 +24,7 @@ const iconStyle = {
 // }
 
 // Animated Search Icon Component
-export const AnimatedSearchIcon = ({ focused, size, trigger = 0 }: { focused: boolean; size: number; trigger?: number }) => {
+export const AnimatedSearchIcon = ({ focused, size, trigger = 0, userActivated = false }: { focused: boolean; size: number; trigger?: number; userActivated?: boolean }) => {
   const rotateAnim = useRef(new Animated.Value(0)).current;
   const baseScale = useRef(new Animated.Value(focused ? 1 : 0)).current;
   const [animationKey, setAnimationKey] = useState(0);
@@ -55,26 +55,19 @@ export const AnimatedSearchIcon = ({ focused, size, trigger = 0 }: { focused: bo
     });
   };
 
-  // Listen for external animation triggers (from tab press)
+  // Listen for external animation triggers (from user tab press only)
   useEffect(() => {
     if (trigger > 0) {
       triggerAnimation();
     }
   }, [trigger]);
 
-  // Trigger animation on prop change
+  // Also trigger when user activates this tab
   useEffect(() => {
-    if (trigger > 0) {
+    if (userActivated) {
       triggerAnimation();
     }
-  }, [trigger]);
-
-  // Also trigger on initial focus
-  useEffect(() => {
-    if (focused) {
-      triggerAnimation();
-    }
-  }, [focused]);
+  }, [userActivated]);
 
   // Create interpolations
   const rotation = rotateAnim.interpolate({
@@ -111,7 +104,7 @@ export const AnimatedSearchIcon = ({ focused, size, trigger = 0 }: { focused: bo
 };
 
 // Animated Swap Icon Component
-export const AnimatedSwapIcon = ({ focused, size, trigger = 0 }: { focused: boolean; size: number; trigger?: number }) => {
+export const AnimatedSwapIcon = ({ focused, size, trigger = 0, userActivated = false }: { focused: boolean; size: number; trigger?: number; userActivated?: boolean }) => {
   const rotateAnim = useRef(new Animated.Value(0)).current;
   const baseScale = useRef(new Animated.Value(focused ? 1 : 0)).current;
   const [animationKey, setAnimationKey] = useState(0);
@@ -142,26 +135,19 @@ export const AnimatedSwapIcon = ({ focused, size, trigger = 0 }: { focused: bool
     });
   };
 
-  // Listen for external animation triggers (from tab press)
+  // Listen for external animation triggers (from user tab press only)
   useEffect(() => {
     if (trigger > 0) {
       triggerAnimation();
     }
   }, [trigger]);
 
-  // Trigger on prop change
+  // Also trigger when user activates this tab
   useEffect(() => {
-    if (trigger > 0) {
+    if (userActivated) {
       triggerAnimation();
     }
-  }, [trigger]);
-
-  // Also trigger on initial focus
-  useEffect(() => {
-    if (focused) {
-      triggerAnimation();
-    }
-  }, [focused]);
+  }, [userActivated]);
 
   // Create interpolations
   const rotation = rotateAnim.interpolate({

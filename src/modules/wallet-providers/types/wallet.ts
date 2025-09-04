@@ -7,7 +7,7 @@
  * This ensures that regardless of provider, components get a consistent interface
  */
 export interface StandardWallet {
-  provider: 'privy' | 'dynamic' | 'turnkey' | 'mwa' | string;
+  provider: 'privy' | 'mwa';
   address: string | null;
   publicKey: string | null;
   /**
@@ -28,8 +28,3 @@ export interface StandardWallet {
     address: string | null;
   };
 }
-
-/**
- * A unified wallet type that can be used in place of different provider-specific wallets
- */
-export type UnifiedWallet = StandardWallet | any; 

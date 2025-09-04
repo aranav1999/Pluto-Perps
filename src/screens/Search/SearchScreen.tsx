@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo, startTransition } from 'react';
 import {
   View,
   Text,
@@ -11,6 +11,8 @@ import {
   Platform,
   Animated,
   Dimensions,
+  InteractionManager,
+  RefreshControl,
 } from 'react-native';
 import { styles } from './SearchScreen.styles';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -40,8 +42,7 @@ import {
   selectWatchlistDataStatus
 } from '@/shared/state/watchlist/selectors';
 import { fetchWatchlistWithTokenData, refreshWatchlistTokenData } from '@/shared/state/watchlist/actions';
-import { useTrendingTokensWebSocket } from '@/shared/hooks/useTrendingTokensWebSocket';
-import { useWatchlistWebSocket } from '@/shared/hooks/useWatchlistWebSocket';
+import { useSearchWebSocket } from '@/shared/hooks/useUnifiedWebSocket';
 import { TokenInfo } from '@/modules/data-module/types/tokenTypes';
 import TokenDetailsSheet from '@/core/shared-ui/TrendingTokenDetails/TokenDetailsSheet';
 import { RootStackParamList } from '@/shared/navigation/RootNavigator';
@@ -53,8 +54,10 @@ import { TradeService } from '@/modules/swap/services/tradeService';
 import { useAnalytics } from '@/shared/services/analyticsService';
 import { TransactionService } from '@/modules/wallet-providers/services/transaction/transactionService';
 import { useBalanceRefresh } from '@/shared/hooks/useBalanceRefresh';
+import { useToast } from '@/shared/contexts/ToastContext';
 import boltAnimation from '@/assets/animation/bolt.json';
-import { tokenDetailsWebSocketService } from '@/shared/services/tokenDetailsWebSocketService';
+import * as Haptics from 'expo-haptics';
+import { formatPriceWithSubscript } from '@/shared/utils/priceFormatting';
 
 const { width } = Dimensions.get('window');
 
@@ -206,228 +209,228 @@ type TokenItemProps = {
 
 const TokenItem = React.memo(({ item, index, onPress, onQuickBuy, searchQuery, hasSearched, isSwapping }: TokenItemProps) => {
   const { t } = useTranslation();
-    const [imageLoaded, setImageLoaded] = useState(false);
-    const [imageError, setImageError] = useState(false);
-    const [isLoading, setIsLoading] = useState(true);
+  const [imageLoaded, setImageLoaded] = useState(false);
+  const [imageError, setImageError] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
 
-    // Animation values for smooth skeleton to image transition
-    const skeletonOpacity = useRef(new Animated.Value(1)).current;
-    const imageOpacity = useRef(new Animated.Value(0)).current;
+  // Animation values for smooth skeleton to image transition
+  const skeletonOpacity = useRef(new Animated.Value(1)).current;
+  const imageOpacity = useRef(new Animated.Value(0)).current;
 
-    // Static quick-action button (no swipe)
+  // Static quick-action button (no swipe)
 
-    // Reset states when item changes
-    useEffect(() => {
-      setImageLoaded(false);
-      setImageError(false);
-      setIsLoading(true);
-      // Reset animation values for new images
-      skeletonOpacity.setValue(1);
-      imageOpacity.setValue(0);
-    }, [item.logoURI, skeletonOpacity, imageOpacity]);
+  // Reset states when item changes
+  useEffect(() => {
+    setImageLoaded(false);
+    setImageError(false);
+    setIsLoading(true);
+    // Reset animation values for new images
+    skeletonOpacity.setValue(1);
+    imageOpacity.setValue(0);
+  }, [item.logoURI, skeletonOpacity, imageOpacity]);
 
-    // no-op
+  // no-op
 
-    // Get liquidity and market cap for display
-    const liquidity = isTrendingToken(item) ? item.liquidity : item.liquidity;
-    const marketCap = isTrendingToken(item) ? item.marketcap : item.marketCap;
+  // Get liquidity and market cap for display
+  const liquidity = isTrendingToken(item) ? item.liquidity : item.liquidity;
+  const marketCap = isTrendingToken(item) ? item.marketcap : item.marketCap;
 
-    // Format large numbers with K, M, B suffixes
-    const formatLargeNumber = (value?: number) => {
-      if (!value || value <= 0) return 'N/A';
+  // ✅ FIX: Format large numbers with robust fallbacks (no N/A values)
+  const formatLargeNumber = (value?: number) => {
+    // ✅ CRITICAL: Never return N/A - always provide a meaningful fallback
+    if (!value || value <= 0 || !isFinite(value)) {
+      return '$--'; // Show dashes instead of N/A for better UX
+    }
 
-      if (value >= 1e9) {
+    if (value >= 1e9) {
       return `$${(value / 1e9).toFixed(2)}B`;
-      } else if (value >= 1e6) {
+    } else if (value >= 1e6) {
       return `$${(value / 1e6).toFixed(2)}M`;
-      } else if (value >= 1e3) {
+    } else if (value >= 1e3) {
       return `$${(value / 1e3).toFixed(2)}K`;
-      } else {
+    } else {
       return `$${value.toFixed(2)}`;
-      }
-    };
+    }
+  };
 
-    const formattedMarketCap = formatLargeNumber(marketCap);
-    const price = item.price ?? 0;
-    const priceChange = typeof item.priceChange24h === 'number' ? item.priceChange24h : 0;
-    const isPriceUp = priceChange >= 0;
-    const formattedPrice = (() => {
-      if (!price || price <= 0) return '$0.00';
-      if (price < 1) return `$${price.toFixed(4)}`;
-      if (price < 100) return `$${price.toFixed(2)}`;
-      return `$${Math.round(price).toLocaleString()}`;
-    })();
+  const formattedMarketCap = formatLargeNumber(marketCap);
+  const price = item.price ?? 0;
+  const priceChange = typeof item.priceChange24h === 'number' ? item.priceChange24h : 0;
+  const isPriceUp = priceChange >= 0;
+  const formattedPrice = formatPriceWithSubscript(price);
 
-    // Ranking/medals removed per new design
+  // Ranking/medals removed per new design
 
-    const getValidImageUri = (uri?: string) => {
-      if (!uri) return null;
-      if (uri.startsWith('http://')) {
-        uri = uri.replace('http://', 'https://');
-      }
-      return uri;
-    };
+  const getValidImageUri = (uri?: string) => {
+    if (!uri) return null;
+    if (uri.startsWith('http://')) {
+      uri = uri.replace('http://', 'https://');
+    }
+    return uri;
+  };
 
-    const handleImageLoad = () => {
-      setImageLoaded(true);
-      setIsLoading(false);
-      console.log(`Image loaded successfully for ${item.symbol}`);
+  const handleImageLoad = () => {
+    setImageLoaded(true);
+    setIsLoading(false);
+    console.log(`Image loaded successfully for ${item.symbol}`);
 
-      // Smooth transition from skeleton to image
-      Animated.parallel([
-        Animated.timing(skeletonOpacity, {
-          toValue: 0,
-          duration: 300,
-          useNativeDriver: true,
-        }),
-        Animated.timing(imageOpacity, {
-          toValue: 1,
-          duration: 400,
-          useNativeDriver: true,
-        }),
-      ]).start();
-    };
-
-    const handleImageError = (error: any) => {
-      console.warn(`Failed to load image for ${item.symbol}:`, error?.nativeEvent?.error || 'Unknown error');
-      setImageError(true);
-      setIsLoading(false);
-
-      // Fade out skeleton when error occurs
+    // Smooth transition from skeleton to image
+    Animated.parallel([
       Animated.timing(skeletonOpacity, {
         toValue: 0,
-        duration: 200,
+        duration: 300,
         useNativeDriver: true,
-      }).start();
-    };
+      }),
+      Animated.timing(imageOpacity, {
+        toValue: 1,
+        duration: 400,
+        useNativeDriver: true,
+      }),
+    ]).start();
+  };
 
-    const validImageUri = item.logoURI ? getValidImageUri(item.logoURI) : null;
+  const handleImageError = (error: any) => {
+    console.warn(`Failed to load image for ${item.symbol}:`, error?.nativeEvent?.error || 'Unknown error');
+    setImageError(true);
+    setIsLoading(false);
 
-    return (
-      <View style={styles.tokenRowContainer}>
+    // Fade out skeleton when error occurs
+    Animated.timing(skeletonOpacity, {
+      toValue: 0,
+      duration: 200,
+      useNativeDriver: true,
+    }).start();
+  };
+
+  const validImageUri = item.logoURI ? getValidImageUri(item.logoURI) : null;
+
+  return (
+    <View style={styles.tokenRowContainer}>
+      <TouchableOpacity
+        style={[
+          styles.tokenRow
+        ]}
+        onPress={() => onPress(item)}
+        activeOpacity={0.7}
+      >
+        {/* Token Image Column */}
+        <View style={styles.hashColumn}>
+          <View style={styles.tokenLogoContainer}>
+            {validImageUri && !imageError ? (
+              <>
+                {/* Skeleton - shows initially and fades out when image loads */}
+                <Animated.View
+                  style={[
+                    styles.tokenLogoPlaceholder,
+                    {
+                      position: 'absolute',
+                      zIndex: 1,
+                      opacity: skeletonOpacity
+                    }
+                  ]}
+                  pointerEvents="none"
+                >
+                  <TokenImageSkeleton />
+                </Animated.View>
+
+                {/* Actual Image - fades in when loaded */}
+                <Animated.View
+                  style={{
+                    opacity: imageOpacity,
+                  }}
+                >
+                  <Image
+                    source={{
+                      uri: validImageUri,
+                      ...(Platform.OS === 'android' && {
+                        cache: 'force-cache',
+                        headers: {
+                          'User-Agent': 'Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36',
+                        },
+                      }),
+                    }}
+                    style={styles.tokenLogo}
+                    onLoad={handleImageLoad}
+                    onError={handleImageError}
+                    onLoadStart={() => setIsLoading(true)}
+                    onLoadEnd={() => setIsLoading(false)}
+                    resizeMode="cover"
+                    {...(Platform.OS === 'android' && {
+                      fadeDuration: 0,
+                      progressiveRenderingEnabled: true,
+                      borderRadius: 16,
+                      timeout: 10000,
+                    })}
+                  />
+                </Animated.View>
+              </>
+            ) : (
+              <View style={styles.tokenLogoPlaceholder}>
+                <Text style={styles.tokenLogoText}>
+                  {item.symbol?.[0]?.toUpperCase() || '?'}
+                </Text>
+              </View>
+            )}
+          </View>
+        </View>
+
+        {/* Token Info Column */}
+        <View style={styles.tokenInfoColumn}>
+          <View style={styles.tokenDetails}>
+            <View style={styles.tokenSymbolRow}>
+              <Text style={styles.tokenSymbol}>
+                {item.symbol}
+              </Text>
+              <Icons.BlueCheck width={14} height={14} />
+            </View>
+            <Text style={styles.tokenAgeText}>{formattedMarketCap}</Text>
+          </View>
+        </View>
+
+        {/* Price Column */}
+        <View style={styles.priceColumn}>
+          <Text style={styles.priceText}>
+            {formattedPrice}
+          </Text>
+          <Text style={[styles.percentText, { color: isPriceUp ? COLORS.neonGreen : COLORS.neonRed }]}>
+            {isPriceUp ? '▲' : '▼'} {Math.abs(priceChange || 0).toFixed(2)}%
+          </Text>
+        </View>
         <TouchableOpacity
-          style={[
-            styles.tokenRow
-          ]}
-          onPress={() => onPress(item)}
-          activeOpacity={0.7}
+          style={styles.rowActionButton}
+          onPress={() => onQuickBuy(item)}
+          activeOpacity={0.8}
+          disabled={isSwapping}
         >
-              {/* Token Image Column */}
-              <View style={styles.hashColumn}>
-                 <View style={styles.tokenLogoContainer}>
-                  {validImageUri && !imageError ? (
-                    <>
-                      {/* Skeleton - shows initially and fades out when image loads */}
-                      <Animated.View
-                        style={[
-                          styles.tokenLogoPlaceholder,
-                          {
-                            position: 'absolute',
-                            zIndex: 1,
-                            opacity: skeletonOpacity
-                          }
-                        ]}
-                        pointerEvents="none"
-                      >
-                        <TokenImageSkeleton />
-                      </Animated.View>
+          {isSwapping ? (
+            <LottieView
+              source={boltAnimation}
+              autoPlay
+              loop
+              style={styles.buttonBoltAnimation}
+            />
+          ) : (
+            <View style={styles.buyButtonContent}>
+              <Icons.Lightning width={14} height={14} color={COLORS.white} />
+              <Text style={styles.buyButtonText}>Buy</Text>
+            </View>
+          )}
+        </TouchableOpacity>
+      </TouchableOpacity>
+    </View>
+  );
+});
 
-                      {/* Actual Image - fades in when loaded */}
-                      <Animated.View
-                        style={{
-                          opacity: imageOpacity,
-                        }}
-                      >
-                        <Image
-                          source={{
-                            uri: validImageUri,
-                            ...(Platform.OS === 'android' && {
-                              cache: 'force-cache',
-                              headers: {
-                                'User-Agent': 'Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36',
-                              },
-                            }),
-                          }}
-                          style={styles.tokenLogo}
-                          onLoad={handleImageLoad}
-                          onError={handleImageError}
-                          onLoadStart={() => setIsLoading(true)}
-                          onLoadEnd={() => setIsLoading(false)}
-                          resizeMode="cover"
-                          {...(Platform.OS === 'android' && {
-                            fadeDuration: 0,
-                            progressiveRenderingEnabled: true,
-                            borderRadius: 16,
-                            timeout: 10000,
-                          })}
-                        />
-                      </Animated.View>
-                    </>
-                  ) : (
-                    <View style={styles.tokenLogoPlaceholder}>
-                      <Text style={styles.tokenLogoText}>
-                        {item.symbol?.[0]?.toUpperCase() || '?'}
-                      </Text>
-                    </View>
-                                    )}
-                </View>
-              </View>
-
-              {/* Token Info Column */}
-              <View style={styles.tokenInfoColumn}>
-                <View style={styles.tokenDetails}>
-                  <View style={styles.tokenSymbolRow}>
-                    <Text style={styles.tokenSymbol}>
-                      {item.symbol}
-                    </Text>
-                    <Icons.BlueCheck width={14} height={14} />
-                  </View>
-                  <Text style={styles.tokenAgeText}>{formattedMarketCap}</Text>
-                </View>
-              </View>
-
-              {/* Price Column */}
-              <View style={styles.priceColumn}>
-                <Text style={styles.priceText}>
-                  {formattedPrice}
-                </Text>
-                <Text style={[styles.percentText, { color: isPriceUp ? COLORS.neonGreen : COLORS.neonRed }]}>
-                  {isPriceUp ? '▲' : '▼'} {Math.abs(priceChange).toFixed(2)}%
-                </Text>
-              </View>
-              <TouchableOpacity 
-                style={styles.rowActionButton} 
-                onPress={() => onQuickBuy(item)} 
-                activeOpacity={0.8}
-                disabled={isSwapping}
-              >
-                {isSwapping ? (
-                    <LottieView
-                      source={boltAnimation}
-                      autoPlay
-                      loop
-                      style={styles.buttonBoltAnimation}
-                    />
-                ) : (
-                  <View style={styles.buyButtonContent}>
-                    <Icons.Lightning width={14} height={14} color={COLORS.white}/>
-                    <Text style={styles.buyButtonText}>Buy</Text>
-                  </View>
-                )}
-              </TouchableOpacity>
-            </TouchableOpacity>
-      </View>
-    );
-  });
-
-  TokenItem.displayName = 'TokenItem';
+TokenItem.displayName = 'TokenItem';
 
 export default function SearchScreen() {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
   const navigation = useNavigation<SearchScreenNavigationProp>();
   const { publicKey: userPublicKey, connected, signTransaction } = useWallet();
+  const userPublicKeyString = userPublicKey ? userPublicKey.toString() : null;
   const analytics = useAnalytics();
+  const { showToast } = useToast();
 
   const {
     trendingTokens,
@@ -463,26 +466,16 @@ export default function SearchScreen() {
   // State for filter selection
   const [selectedFilter, setSelectedFilter] = useState<'trending' | 'watchlist'>('trending');
   const [showFilterDropdown, setShowFilterDropdown] = useState(false);
-  
+
   // Animation values for dropdown
   const dropdownScale = useRef(new Animated.Value(0)).current;
   const dropdownOpacity = useRef(new Animated.Value(0)).current;
   const chevronRotation = useRef(new Animated.Value(0)).current;
 
-  // Live token details map for watchlist tokens (values from token details WebSocket)
-  const [watchlistLiveMap, setWatchlistLiveMap] = useState<Record<string, {
-    price?: number;
-    priceChange24h?: number;
-    marketCap?: number;
-    liquidity?: number;
-  }>>({});
-  const [watchlistLiveBySymbol, setWatchlistLiveBySymbol] = useState<Record<string, {
-    price?: number;
-    priceChange24h?: number;
-    marketCap?: number;
-    liquidity?: number;
-  }>>({});
-  const subscribedWatchlistRef = useRef<Set<string>>(new Set());
+  const fetchedWatchlistForUserRef = useRef<string | null>(null);
+
+  // ✅ NEW: Pull-to-refresh state
+  const [isRefreshing, setIsRefreshing] = useState(false);
 
   // Computed tokens based on selected filter
   const displayTokens = useMemo(() => {
@@ -492,141 +485,37 @@ export default function SearchScreen() {
     }
 
     if (selectedFilter === 'watchlist') {
-      // Merge live WebSocket data for watchlist tokens (price, market cap, 24h change, liquidity)
-      return watchlistTokens.map(token => {
-        const liveByAddress = watchlistLiveMap[token.address];
-        const symbolKey = (token.symbol || '').toUpperCase();
-        const liveBySymbol = watchlistLiveBySymbol[symbolKey];
-        const live = liveByAddress || liveBySymbol;
-        if (!live) return token;
-        return {
-          ...token,
-          price: typeof live.price === 'number' ? live.price : token.price,
-          priceChange24h: typeof live.priceChange24h === 'number' ? live.priceChange24h : token.priceChange24h,
-          marketCap: typeof live.marketCap === 'number' ? live.marketCap : token.marketCap,
-          liquidity: typeof live.liquidity === 'number' ? live.liquidity : token.liquidity,
-        };
-      });
+      // ✅ SIMPLIFIED: watchlistTokens now already contains server-fetched data with live updates
+      // The selectWatchlistForSearch selector handles merging server data with real-time updates
+      return watchlistTokens;
     }
 
     return filteredTokens; // trending tokens
-  }, [selectedFilter, filteredTokens, watchlistTokens, searchQuery, watchlistLiveMap, watchlistLiveBySymbol]);
+  }, [selectedFilter, filteredTokens, watchlistTokens, searchQuery]);
 
-  // Enhanced WebSocket for trending tokens with priority fallback
+  // ✅ OPTIMIZED: Unified WebSocket for both trending and watchlist with Redux integration
   const {
-    isConnected: isTrendingWebSocketConnected,
-    connectionStatus: trendingConnectionStatus,
-    connect: connectTrendingWebSocket,
-    disconnect: disconnectTrendingWebSocket,
-    forceReconnect: forceReconnectTrending,
-    fallbackToRest: fallbackTrendingToRest
-  } = useTrendingTokensWebSocket({
+    isConnected: isWebSocketConnected,
+    connectionStatus,
+    trendingConnected,
+    watchlistConnected,
+    switchToTrending,
+    switchToWatchlist,
+    forceReconnect: forceReconnectWebSocket,
+  } = useSearchWebSocket({
+    selectedFilter,
+    watchlistTokens: watchlistTokens.map(t => t.address),
     autoConnect: true,
-    enableFallbackToRest: true,
-    fallbackDelay: 8000
   });
 
-  // NEW: WebSocket for watchlist tokens
-  const {
-    isConnected: isWatchlistWebSocketConnected,
-    liveTokenCount,
-    connect: connectWatchlistWebSocket,
-    disconnect: disconnectWatchlistWebSocket,
-    subscribeToAllWatchlistTokens,
-  } = useWatchlistWebSocket({
-    enabled: selectedFilter === 'watchlist' && !isWatchlistEmpty,
-    autoConnect: true,
-    batchUpdates: true,
-    batchInterval: 1000,
-  });
+  // Alias for backward compatibility
+  const isTrendingWebSocketConnected = trendingConnected;
+  const isWatchlistWebSocketConnected = watchlistConnected;
+  const forceReconnectTrending = forceReconnectWebSocket;
 
-  // Token details WebSocket: subscribe to all watchlist tokens while watchlist is active
-  useEffect(() => {
-    const shouldSubscribe = selectedFilter === 'watchlist' && !isWatchlistEmpty;
-    if (!shouldSubscribe) {
-      // Clear subscriptions when leaving watchlist view
-      const prev = subscribedWatchlistRef.current;
-      if (prev.size > 0) {
-        prev.forEach(addr => tokenDetailsWebSocketService.unsubscribeFromToken(addr));
-        subscribedWatchlistRef.current = new Set();
-      }
-      setWatchlistLiveMap({});
-      return;
-    }
-
-    // Build address set and also include common alias mints by symbol to handle canonical blue-chip assets (e.g., WBTC)
-    const addresses = new Set<string>();
-    const symbolToAddresses: Record<string, string[]> = {};
-    watchlistTokens.forEach(t => {
-      if (t.address) addresses.add(t.address);
-      const key = (t.symbol || '').toUpperCase();
-      if (!symbolToAddresses[key]) symbolToAddresses[key] = [];
-      symbolToAddresses[key].push(t.address);
-    });
-
-    // Known alias map: add canonical mints that the stream uses for these symbols
-    const aliasBySymbol: Record<string, string[]> = {
-      // Example aliases; add more if needed
-      WBTC: ['7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs'],
-      WETH: ['7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs'] // keep example; replace with correct if different
-    };
-
-    Object.keys(symbolToAddresses).forEach(sym => {
-      const aliases = aliasBySymbol[sym];
-      if (aliases && aliases.length) {
-        aliases.forEach(addr => addresses.add(addr));
-      }
-    });
-
-    // Connect if not connected
-    tokenDetailsWebSocketService.connect();
-
-    // Diff subscriptions
-    const prev = subscribedWatchlistRef.current;
-    const toSubscribe: string[] = [];
-    const toUnsubscribe: string[] = [];
-
-    addresses.forEach(addr => { if (!prev.has(addr)) toSubscribe.push(addr); });
-    prev.forEach(addr => { if (!addresses.has(addr)) toUnsubscribe.push(addr); });
-
-    toUnsubscribe.forEach(addr => tokenDetailsWebSocketService.unsubscribeFromToken(addr));
-    toSubscribe.forEach(addr => tokenDetailsWebSocketService.subscribeToToken(addr, false));
-
-    subscribedWatchlistRef.current = new Set(addresses);
-
-    // Listener for token updates (batched)
-    const handleTokenUpdate = (data: any) => {
-      const address: string | undefined = data?.address;
-      if (!address) return;
-      setWatchlistLiveMap(prevMap => ({
-        ...prevMap,
-        [address]: {
-          price: data.usdPrice,
-          priceChange24h: data.stats24h?.priceChange,
-          marketCap: data.mcap,
-          liquidity: data.liquidity,
-        },
-      }));
-      const symbol = (data?.symbol || '').toUpperCase();
-      if (symbol) {
-        setWatchlistLiveBySymbol(prev => ({
-          ...prev,
-          [symbol]: {
-            price: data.usdPrice,
-            priceChange24h: data.stats24h?.priceChange,
-            marketCap: data.mcap,
-            liquidity: data.liquidity,
-          }
-        }));
-      }
-    };
-
-    tokenDetailsWebSocketService.addEventListener('token_update', handleTokenUpdate);
-
-    return () => {
-      tokenDetailsWebSocketService.removeEventListener('token_update', handleTokenUpdate);
-    };
-  }, [selectedFilter, isWatchlistEmpty, watchlistTokens]);
+  // ✅ OPTIMIZED: Use Redux state for watchlist live data - no local state needed
+  // The unified WebSocket hook automatically updates Redux state
+  // We just use the data from Redux selectors
 
   const [selectedToken, setSelectedToken] = useState<DisplayToken | null>(null);
   const [showTokenDetails, setShowTokenDetails] = useState(false);
@@ -639,6 +528,13 @@ export default function SearchScreen() {
   const bgShimmerAnim = useRef(new Animated.Value(0)).current;
   const searchTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
+  // Light haptic helper
+  const doLightHaptic = useCallback(() => {
+    if (Platform.OS !== 'web') {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => { });
+    }
+  }, []);
+
   // Fade in animation on component mount
   useEffect(() => {
     Animated.timing(fadeAnim, {
@@ -648,25 +544,33 @@ export default function SearchScreen() {
     }).start();
   }, [fadeAnim]);
 
-  // Auto-show QuickBuyDrawer when amount is 0
-  useEffect(() => {
-    if (quickBuyAmount === 0 && !showQuickBuyDrawer) {
-      // Small delay to ensure screen is fully loaded
-      const timer = setTimeout(() => {
-        setShowQuickBuyDrawer(true);
-      }, 800);
-      
-      return () => clearTimeout(timer);
-    }
-  }, [quickBuyAmount, showQuickBuyDrawer]);
+  // Removed auto-show for QuickBuyDrawer when amount is 0
 
-  // Initialize trending data on component mount
+  // ✅ FIXED: Smart initialization prioritizing WebSocket
   useEffect(() => {
-    console.log('🚀 SearchScreen mounted - initializing trending data');
-    // This will trigger the hybrid data loading effect above
+    console.log('🚀 SearchScreen mounted - WebSocket will connect automatically');
+
+    // ✅ STRATEGY: Only trigger API as fallback, not proactively
     if (selectedFilter === 'trending') {
-      // The hybrid loading effect will handle the actual data fetching
+      // ✅ PATIENT APPROACH: Give WebSocket time to connect and provide data
+      // Only fallback to API if WebSocket fails after a reasonable timeout
+      const fallbackApiTimer = setTimeout(() => {
+        console.log('📡 SearchScreen: Checking if API fallback is needed...');
+
+        // Only fetch API data if we have no data from WebSocket after timeout
+        if (trendingTokens.length === 0 && !lastWebSocketUpdate && !isWebSocketConnected) {
+          console.log('📡 WebSocket timeout - fetching from API as fallback...');
+          dispatch(fetchTrendingTokens({ source: 'api', forceUpdate: false }));
+        } else {
+          console.log('⚡ WebSocket data available - no API fallback needed');
+        }
+      }, 3000); // 3 second timeout for WebSocket
+
+      return () => clearTimeout(fallbackApiTimer);
     }
+
+    // ✅ NOTE: The useSearchWebSocket hook handles WebSocket connection immediately
+    // with autoConnect=true, giving WebSocket full priority
   }, []); // Run only on mount
 
   // Initialize dropdown animations
@@ -676,7 +580,15 @@ export default function SearchScreen() {
     chevronRotation.setValue(0);
   }, [dropdownScale, dropdownOpacity, chevronRotation]);
 
-  // Trending section animations
+  // Proactively fetch watchlist data when wallet is available (ensure no loops)
+  useEffect(() => {
+    if (userPublicKeyString && fetchedWatchlistForUserRef.current !== userPublicKeyString) {
+      fetchedWatchlistForUserRef.current = userPublicKeyString;
+      dispatch(fetchWatchlistWithTokenData(userPublicKeyString));
+    }
+  }, [userPublicKeyString, dispatch]);
+
+  // ✅ OPTIMIZED: Fixed memory leaks in trending section animations
   useEffect(() => {
     if (!searchQuery.trim() && trendingTokens.length > 0) {
       // Pulse animation for the trending icon
@@ -718,53 +630,53 @@ export default function SearchScreen() {
       bgShimmerAnimation.start();
 
       return () => {
+        // ✅ FIX: Properly stop animations and remove listeners
         pulseAnimation.stop();
         shimmerAnimation.stop();
         bgShimmerAnimation.stop();
+
+        // ✅ FIX: Remove animation listeners to prevent memory leaks
+        try {
+          pulseAnim.removeAllListeners();
+          shimmerAnim.removeAllListeners();
+          bgShimmerAnim.removeAllListeners();
+        } catch (error) {
+          // Animation may have already been cleaned up
+          console.warn('[SearchScreen] Animation cleanup warning:', error);
+        }
       };
     }
   }, [searchQuery, trendingTokens.length, pulseAnim, shimmerAnim, bgShimmerAnim]);
 
-  // Hybrid data loading: API first, then WebSocket updates
+  // ✅ FIXED: Only fetch API data when no WebSocket data exists
   useEffect(() => {
-    const initializeTrendingData = async () => {
-      if (selectedFilter !== 'trending') return;
-      
-      console.log('🚀 Initializing trending data with hybrid approach');
-      
-      // Step 1: Immediately fetch from API for instant data
-      if (trendingTokens.length === 0 && !trendingLoading) {
-        console.log('📡 Fetching initial data from Birdeye API...');
-        try {
-          await dispatch(fetchTrendingTokens({ source: 'api', forceUpdate: false })).unwrap();
-          console.log('✅ Initial API data loaded successfully');
-        } catch (apiError) {
-          console.error('❌ Initial API fetch failed:', apiError);
-          // Try cache as fallback
-          if (cacheValid) {
-            console.log('📦 Falling back to cached data');
-            await dispatch(fetchTrendingTokens({ source: 'cache' })).unwrap();
-          }
-        }
-      }
-      
-      // Step 2: Ensure WebSocket is connected for real-time updates
-      if (!isTrendingWebSocketConnected) {
-        console.log('🔌 Connecting WebSocket for real-time updates...');
-        connectTrendingWebSocket();
-      }
-    };
+    // ✅ STRATEGY: Only fetch API data if we have no tokens AND no recent WebSocket update
+    if (selectedFilter === 'trending' &&
+      trendingTokens.length === 0 &&
+      !trendingLoading &&
+      !lastWebSocketUpdate && // Don't fetch if WebSocket already provided data
+      !isWebSocketConnected) { // Don't fetch if WebSocket is connected (it will provide data)
 
-    initializeTrendingData();
-  }, [
-    dispatch, 
-    selectedFilter, 
-    trendingTokens.length, 
-    trendingLoading,
-    isTrendingWebSocketConnected,
-    connectTrendingWebSocket,
-    cacheValid
-  ]);
+      console.log('📡 No WebSocket data available - fetching from Birdeye API as fallback...');
+
+      dispatch(fetchTrendingTokens({ source: 'api', forceUpdate: false }))
+        .unwrap()
+        .then(() => {
+          console.log('✅ Birdeye API fallback data loaded');
+        })
+        .catch(apiError => {
+          console.error('❌ Birdeye API fallback failed:', apiError);
+          // Try cache as final fallback
+          if (cacheValid) {
+            console.log('📦 Using cached data as final fallback');
+            dispatch(fetchTrendingTokens({ source: 'cache' }));
+          }
+        });
+    }
+
+    // ✅ NOTE: WebSocket connection happens immediately via useSearchWebSocket
+    // This effect only provides fallback when WebSocket is unavailable
+  }, [dispatch, selectedFilter, trendingTokens.length, trendingLoading, cacheValid, lastWebSocketUpdate, isWebSocketConnected]);
 
   // Handle API search when no local results are found
   useEffect(() => {
@@ -789,9 +701,11 @@ export default function SearchScreen() {
       }, 500);
     }
 
+    // ✅ FIX: Enhanced cleanup for search timeout
     return () => {
       if (searchTimeoutRef.current) {
         clearTimeout(searchTimeoutRef.current);
+        searchTimeoutRef.current = null; // ✅ Prevent dangling reference
       }
     };
   }, [isSearchingApi, searchQuery, dispatch]);
@@ -801,21 +715,44 @@ export default function SearchScreen() {
   }, [dispatch]);
 
   const handleClearSearch = useCallback(() => {
+    doLightHaptic();
     dispatch(clearSearch());
-  }, [dispatch]);
+  }, [dispatch, doLightHaptic]);
 
   const handleTokenPress = useCallback((token: DisplayToken) => {
+    doLightHaptic();
     console.log('Token pressed:', token.symbol);
     setSelectedToken(token);
     setShowTokenDetails(true);
-  }, []);
+  }, [doLightHaptic]);
+
+  // ✅ FIX: Prevent timer leak in token details close
+  const tokenDetailTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
   const handleCloseTokenDetails = useCallback(() => {
+    doLightHaptic();
     setShowTokenDetails(false);
+
+    // Clear any existing timeout
+    if (tokenDetailTimeoutRef.current) {
+      clearTimeout(tokenDetailTimeoutRef.current);
+    }
+
     // Clear selected token after animation completes
-    setTimeout(() => {
+    tokenDetailTimeoutRef.current = setTimeout(() => {
       setSelectedToken(null);
+      tokenDetailTimeoutRef.current = null;
     }, 300);
+  }, [doLightHaptic]);
+
+  // ✅ FIX: Cleanup timeout on unmount
+  useEffect(() => {
+    return () => {
+      if (tokenDetailTimeoutRef.current) {
+        clearTimeout(tokenDetailTimeoutRef.current);
+        tokenDetailTimeoutRef.current = null;
+      }
+    };
   }, []);
 
   // Convert DisplayToken to TokenDetailsSheet compatible format
@@ -835,17 +772,58 @@ export default function SearchScreen() {
   // Use balance refresh hook
   const { refreshAllData } = useBalanceRefresh();
 
+  // ✅ NEW: Pull-to-refresh handler that fetches fresh data from Birdeye API
+  const handleRefresh = useCallback(async () => {
+    console.log('🔄 Manual refresh triggered - fetching fresh data from Birdeye API...');
+
+    try {
+      setIsRefreshing(true);
+      doLightHaptic();
+
+      if (selectedFilter === 'trending') {
+        // Force fetch fresh trending data from Birdeye API
+        await dispatch(fetchTrendingTokens({ source: 'api', forceUpdate: true })).unwrap();
+        console.log('✅ Manual refresh: Fresh trending data loaded from API');
+      } else if (selectedFilter === 'watchlist') {
+        // Refresh watchlist token data from Birdeye API
+        await dispatch(refreshWatchlistTokenData()).unwrap();
+        console.log('✅ Manual refresh: Fresh watchlist data loaded from Birdeye API');
+      }
+
+    } catch (error) {
+      console.error('❌ Manual refresh failed:', error);
+    } finally {
+      setIsRefreshing(false);
+    }
+  }, [selectedFilter, dispatch, doLightHaptic]);
+
   // Direct swap execution for quick buy
   const handleQuickBuy = useCallback(async (token: DisplayToken) => {
+    doLightHaptic();
+    // If amount is 0, open drawer instead of attempting a swap
+    if (quickBuyAmount === 0) {
+      setShowQuickBuyDrawer(true);
+      return;
+    }
+
     if (!userPublicKey || !connected || !signTransaction) {
       console.error('[SearchScreen] Wallet not connected for quick buy');
       return;
     }
 
+    // ✅ ADDITIONAL VALIDATION: Ensure wallet is fully ready
+    if (typeof signTransaction !== 'function') {
+      console.error('[SearchScreen] signTransaction is not a function');
+      return;
+    }
+
     console.log('[SearchScreen] ⚡ Starting quick buy:', token.symbol, 'for', quickBuyAmount, 'SOL');
-    
+
     // Add this token to swapping set
     setSwappingTokens(prev => new Set(prev).add(token.address));
+
+    // ✅ WALLET READINESS: Small delay to ensure wallet state is stable
+    await new Promise(resolve => setTimeout(resolve, 100));
 
     try {
       // Convert DisplayToken to TokenInfo format
@@ -877,7 +855,14 @@ export default function SearchScreen() {
 
       if (swapResponse.success && swapResponse.signature) {
         console.log('[SearchScreen] ✅ Quick buy successful!', swapResponse.signature);
-        
+
+        // Show success toast notification
+        showToast(
+          `Successfully bought ${token.symbol} with ${quickBuyAmount} SOL`,
+          false, // isError
+          true   // isSuccess
+        );
+
         // Refresh portfolio data after successful swap
         try {
           console.log('[SearchScreen] Refreshing portfolio after quick buy');
@@ -886,7 +871,7 @@ export default function SearchScreen() {
         } catch (refreshError) {
           console.error('[SearchScreen] Error refreshing portfolio:', refreshError);
         }
-        
+
         // Immediately close animation after success
         setSwappingTokens(prev => {
           const newSet = new Set(prev);
@@ -895,6 +880,14 @@ export default function SearchScreen() {
         });
       } else {
         console.error('[SearchScreen] ❌ Quick buy failed:', swapResponse.error);
+
+        // Show error toast notification
+        showToast(
+          typeof swapResponse.error === 'string' ? swapResponse.error : (swapResponse.error?.message || 'Unknown error'),
+          true,  // isError
+          false  // isSuccess
+        );
+
         setSwappingTokens(prev => {
           const newSet = new Set(prev);
           newSet.delete(token.address);
@@ -903,13 +896,22 @@ export default function SearchScreen() {
       }
     } catch (error) {
       console.error('[SearchScreen] ❌ Quick buy error:', error);
+
+      // Show error toast notification
+      const errorMessage = error instanceof Error ? error.message : 'Unknown error occurred';
+      showToast(
+        errorMessage,
+        true,  // isError
+        false  // isSuccess
+      );
+
       setSwappingTokens(prev => {
         const newSet = new Set(prev);
         newSet.delete(token.address);
         return newSet;
       });
     }
-  }, [userPublicKey, connected, signTransaction, quickBuyAmount, analytics, refreshAllData]);
+  }, [userPublicKey, connected, signTransaction, quickBuyAmount, analytics, refreshAllData, doLightHaptic, showToast]);
 
   const renderTokenItem = useCallback(({ item, index }: { item: DisplayToken; index: number }) => (
     <TokenItem
@@ -925,7 +927,7 @@ export default function SearchScreen() {
 
   // moved above with useCallback for stability
 
-  // Helper function to determine when to show skeletons
+  // ✅ FIXED: Helper function to determine when to show skeletons
   const shouldShowSkeletons = useCallback(() => {
     // Search loading conditions (check first to prioritize search)
     if (searchQuery.trim()) {
@@ -937,17 +939,17 @@ export default function SearchScreen() {
 
     // Trending tokens loading conditions
     if (selectedFilter === 'trending') {
+      // ✅ SIMPLIFIED: Only show loading when we have no data AND something is actively loading
       return (
-        trendingLoading || 
-        (isTrendingWebSocketConnected && !lastWebSocketUpdate) ||
-        (!isTrendingWebSocketConnected && trendingTokens.length === 0) ||
+        (trendingLoading && trendingTokens.length === 0) || // API is loading and we have no data
+        (displayTokens.length === 0 && !lastWebSocketUpdate && !isWebSocketConnected) || // No data, no WebSocket, no recent updates
         fallbackInProgress
       );
     }
 
     // Watchlist loading conditions
     if (selectedFilter === 'watchlist') {
-      return watchlistDataLoading;
+      return watchlistDataLoading && displayTokens.length === 0;
     }
 
     return false;
@@ -956,11 +958,11 @@ export default function SearchScreen() {
     searchLoading,
     isSearchingApi,
     displayTokens.length,
-    selectedFilter, 
-    trendingLoading, 
-    isTrendingWebSocketConnected, 
-    lastWebSocketUpdate, 
-    trendingTokens.length, 
+    selectedFilter,
+    trendingLoading,
+    lastWebSocketUpdate,
+    isWebSocketConnected,
+    trendingTokens.length,
     fallbackInProgress,
     watchlistDataLoading
   ]);
@@ -988,11 +990,12 @@ export default function SearchScreen() {
           <TouchableOpacity
             style={styles.retryButton}
             onPress={() => {
-              // Use hybrid approach for retry: fetch API + reconnect WebSocket
-              console.log('🔄 Retrying trending data with hybrid approach');
+              doLightHaptic();
+              // ✅ OPTIMIZED: Use unified WebSocket for retry
+              console.log('🔄 Retrying trending data with unified approach');
               dispatch(fetchTrendingTokens({ source: 'api', forceUpdate: true }));
-              if (!isTrendingWebSocketConnected) {
-                forceReconnectTrending();
+              if (!isWebSocketConnected) {
+                forceReconnectWebSocket();
               }
             }}
           >
@@ -1002,22 +1005,15 @@ export default function SearchScreen() {
       );
     }
 
-    if (selectedFilter === 'watchlist' && watchlistDataError) {
+    // Watchlist state - show user-friendly message for all watchlist cases (empty, errors, no data)
+    if (selectedFilter === 'watchlist') {
       return (
         <View style={styles.emptyContainer}>
           <Icons.StarFilled width={48} height={48} color={COLORS.greyMid} />
-          <Text style={styles.emptyStateTitle}>Failed to load watchlist</Text>
-          <Text style={styles.emptyStateSubtitle}>{watchlistDataError}</Text>
-          <TouchableOpacity
-            style={styles.retryButton}
-            onPress={() => {
-              if (userPublicKey) {
-                dispatch(fetchWatchlistWithTokenData(userPublicKey.toString()));
-              }
-            }}
-          >
-            <Text style={styles.retryButtonText}>Try Again</Text>
-          </TouchableOpacity>
+          <Text style={styles.emptyStateTitle}>No tokens saved to watchlist</Text>
+          <Text style={styles.emptyStateSubtitle}>
+            Add tokens to your watchlist to track their performance
+          </Text>
         </View>
       );
     }
@@ -1031,6 +1027,7 @@ export default function SearchScreen() {
           <TouchableOpacity
             style={styles.retryButton}
             onPress={async () => {
+              doLightHaptic();
               if (searchQuery.trim()) {
                 const birdeyeSearchAction = await dispatch(searchTokensApi(searchQuery));
                 if (searchTokensApi.fulfilled.match(birdeyeSearchAction) && birdeyeSearchAction.payload.length === 0) {
@@ -1045,30 +1042,7 @@ export default function SearchScreen() {
       );
     }
 
-    // Empty states
-    if (selectedFilter === 'watchlist' && isWatchlistEmpty) {
-      return (
-        <View style={styles.emptyContainer}>
-          <Icons.StarFilled width={48} height={48} color={COLORS.greyMid} />
-          <Text style={styles.emptyStateTitle}>Your watchlist is empty</Text>
-          <Text style={styles.emptyStateSubtitle}>
-            Add tokens to your watchlist to track their performance
-          </Text>
-        </View>
-      );
-    }
-
-    if (selectedFilter === 'watchlist' && !watchlistDataStatus.hasData) {
-      return (
-        <View style={styles.emptyContainer}>
-          <Icons.StarFilled width={48} height={48} color={COLORS.greyMid} />
-          <Text style={styles.emptyStateTitle}>No watchlist data</Text>
-          <Text style={styles.emptyStateSubtitle}>
-            Unable to load your watchlist tokens
-          </Text>
-        </View>
-      );
-    }
+    // Watchlist cases are now handled above - these duplicate states are removed
 
     // Default states
     return (
@@ -1152,7 +1126,7 @@ export default function SearchScreen() {
         {webSocketStatus === 'failed' && (
           <TouchableOpacity
             style={styles.retryButton}
-            onPress={forceReconnectTrending}
+            onPress={() => { doLightHaptic(); forceReconnectWebSocket(); }}
             hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
           >
             <Text style={[styles.statusText, { fontSize: 10 }]}>↻</Text>
@@ -1164,103 +1138,94 @@ export default function SearchScreen() {
 
   // Filters row (Trending/Watchlist only)
 
-  const handleFilterPress = () => {
-    const isOpening = !showFilterDropdown;
-    
-    if (isOpening) {
-      // Open instantly with no animation or delay for responsiveness
-      setShowFilterDropdown(true);
-      dropdownScale.setValue(1);
-      dropdownOpacity.setValue(1);
-      chevronRotation.setValue(1);
+  const openFilterDropdown = useCallback(() => {
+    setShowFilterDropdown(true);
+    dropdownScale.setValue(0);
+    dropdownOpacity.setValue(0);
+    chevronRotation.setValue(0);
+    Animated.parallel([
+      Animated.timing(dropdownScale, { toValue: 1, duration: 160, useNativeDriver: true }),
+      Animated.timing(dropdownOpacity, { toValue: 1, duration: 160, useNativeDriver: true }),
+      Animated.timing(chevronRotation, { toValue: 1, duration: 160, useNativeDriver: true }),
+    ]).start();
+  }, [dropdownScale, dropdownOpacity, chevronRotation]);
+
+  const toggleFilterDropdown = useCallback(() => {
+    doLightHaptic();
+    if (showFilterDropdown) {
+      Animated.parallel([
+        Animated.timing(dropdownScale, { toValue: 0, duration: 140, useNativeDriver: true }),
+        Animated.timing(dropdownOpacity, { toValue: 0, duration: 140, useNativeDriver: true }),
+        Animated.timing(chevronRotation, { toValue: 0, duration: 140, useNativeDriver: true }),
+      ]).start(({ finished }) => {
+        if (finished) setShowFilterDropdown(false);
+      });
     } else {
-      // Close instantly as well for a snappy feel
-      dropdownScale.setValue(0);
-      dropdownOpacity.setValue(0);
-      chevronRotation.setValue(0);
-      setShowFilterDropdown(false);
+      openFilterDropdown();
     }
-  };
+  }, [showFilterDropdown, dropdownScale, dropdownOpacity, chevronRotation, openFilterDropdown, doLightHaptic]);
+
+  const closeFilterDropdown = useCallback(() => {
+    Animated.parallel([
+      Animated.timing(dropdownScale, { toValue: 0, duration: 140, useNativeDriver: true }),
+      Animated.timing(dropdownOpacity, { toValue: 0, duration: 140, useNativeDriver: true }),
+      Animated.timing(chevronRotation, { toValue: 0, duration: 140, useNativeDriver: true }),
+    ]).start(({ finished }) => {
+      if (finished) setShowFilterDropdown(false);
+    });
+  }, [dropdownScale, dropdownOpacity, chevronRotation]);
 
   const handleFilterSelect = useCallback((filter: 'trending' | 'watchlist') => {
+    doLightHaptic();
     // If user had an active search, clear it so dropdown results take over immediately
     if (searchQuery.trim()) {
       dispatch(clearSearch());
     }
 
-    setSelectedFilter(filter);
-    
-    // Close dropdown with animation
-    Animated.parallel([
-      Animated.spring(dropdownScale, {
-        toValue: 0,
-        useNativeDriver: true,
-        tension: 100,
-        friction: 8,
-      }),
-      Animated.timing(dropdownOpacity, {
-        toValue: 0,
-        duration: 150,
-        useNativeDriver: true,
-      }),
-      Animated.timing(chevronRotation, {
-        toValue: 0,
-        duration: 150,
-        useNativeDriver: true,
-      }),
-    ]).start(() => {
-      setShowFilterDropdown(false);
+    startTransition(() => {
+      setSelectedFilter(filter);
     });
-    
+
+    // Close dropdown instantly for responsiveness
+    closeFilterDropdown();
+
+    // ✅ OPTIMIZED: Simplified filter switching with unified WebSocket
+    // Use React's startTransition for immediate UI updates
     if (filter === 'trending') {
-      // Hybrid approach: fetch API data immediately + connect WebSocket for updates
-      console.log('🔄 Switching to trending - applying hybrid data strategy');
-      
-      // Step 1: Immediately fetch fresh API data if needed
+      console.log('🔄 Switching to trending with unified WebSocket');
+
+      // Load API data if needed (no WebSocket management needed)
       if (trendingTokens.length === 0 || !lastWebSocketUpdate) {
         console.log('📡 Fetching fresh trending data from API...');
         dispatch(fetchTrendingTokens({ source: 'api', forceUpdate: false }));
       }
-      
-      // Step 2: Ensure WebSocket is connected for real-time updates
-      if (!isTrendingWebSocketConnected) {
-        console.log('🔌 Connecting WebSocket for real-time updates...');
-        connectTrendingWebSocket();
-      }
-      
-      // Disconnect watchlist WebSocket to save resources
-      if (isWatchlistWebSocketConnected) {
-        disconnectWatchlistWebSocket();
-      }
+
+      // Unified WebSocket automatically handles trending subscription
+      switchToTrending();
+
     } else if (filter === 'watchlist') {
-      // Fetch watchlist data if needed
-      if (userPublicKey) {
-        dispatch(fetchWatchlistWithTokenData(userPublicKey.toString()));
+      console.log('🔄 Switching to watchlist with unified WebSocket');
+
+      // Load watchlist data if needed
+      if (userPublicKeyString && !watchlistDataLoading && !watchlistDataStatus.hasData) {
+        dispatch(fetchWatchlistWithTokenData(userPublicKeyString));
       }
-      
-      // Connect watchlist WebSocket for live updates
-      if (!isWatchlistWebSocketConnected && !isWatchlistEmpty) {
-        connectWatchlistWebSocket();
-        // Small delay to ensure connection before subscribing
-        setTimeout(() => {
-          subscribeToAllWatchlistTokens();
-        }, 1000);
-      }
+
+      // Unified WebSocket automatically handles watchlist subscriptions
+      switchToWatchlist();
     }
   }, [
-    userPublicKey,
+    userPublicKeyString,
     dispatch,
-    isTrendingWebSocketConnected,
-    isWatchlistWebSocketConnected,
-    isWatchlistEmpty,
-    connectTrendingWebSocket,
-    disconnectWatchlistWebSocket,
-    connectWatchlistWebSocket,
-    subscribeToAllWatchlistTokens,
-    dropdownScale,
-    dropdownOpacity,
-    chevronRotation,
+    switchToTrending,
+    switchToWatchlist,
+    closeFilterDropdown,
     searchQuery,
+    watchlistDataLoading,
+    watchlistDataStatus,
+    doLightHaptic,
+    trendingTokens.length,
+    lastWebSocketUpdate,
   ]);
 
 
@@ -1272,10 +1237,7 @@ export default function SearchScreen() {
           activeOpacity={0.8}
           delayPressIn={0}
           hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
-          // Open immediately on press-in for instant feedback
-          onPressIn={() => { if (!showFilterDropdown) handleFilterPress(); }}
-          // Keep onPress from toggling it closed immediately after opening
-          onPress={() => { if (!showFilterDropdown) handleFilterPress(); }}>
+          onPress={toggleFilterDropdown}>
           <View style={styles.chipContent}>
             {selectedFilter === 'trending' ? (
               <Icons.Trending width={14} height={14} color={COLORS.white} />
@@ -1294,28 +1256,28 @@ export default function SearchScreen() {
               }),
             }],
           }}>
-            <FontAwesome 
+            <FontAwesome
               name="chevron-down"
-              size={10} 
-              color={COLORS.white} 
+              size={10}
+              color={COLORS.white}
             />
           </Animated.View>
         </TouchableOpacity>
-        
+
         {showFilterDropdown && (
           <>
-            <TouchableOpacity 
+            <TouchableOpacity
               style={styles.dropdownBackdrop}
               activeOpacity={1}
-              onPress={handleFilterPress}
+              onPress={() => { doLightHaptic(); closeFilterDropdown(); }}
             />
-            <Animated.View 
+            <Animated.View
               style={[
                 styles.filterDropdown,
                 {
                   opacity: dropdownOpacity,
                   transform: [
-                    { 
+                    {
                       scale: dropdownScale.interpolate({
                         inputRange: [0, 1],
                         outputRange: [0.95, 1],
@@ -1341,10 +1303,10 @@ export default function SearchScreen() {
                   <Icons.CheckCircle width={14} height={14} color={COLORS.neonGreen} />
                 )}
               </TouchableOpacity>
-              
+
               <TouchableOpacity
                 style={[
-                  styles.filterOption, 
+                  styles.filterOption,
                   selectedFilter === 'watchlist' && styles.filterOptionSelected,
                   { borderBottomWidth: 0 } // Remove border from last option
                 ]}
@@ -1386,21 +1348,21 @@ export default function SearchScreen() {
             <View style={styles.headerHashColumn}>
               <Text style={styles.headerCell}>#</Text>
             </View>
-            
+
             {/* Ticker Column - matches tokenInfoColumn */}
             <View style={styles.headerTickerColumn}>
               <Text style={styles.headerCell}>Ticker</Text>
             </View>
-            
+
             {/* Price Column - matches priceColumn */}
             <View style={styles.headerPriceColumn}>
               <Text style={[styles.headerCell, styles.headerRightAlign]} numberOfLines={1}>PRC/%Δ</Text>
             </View>
-            
+
             {/* SOL Column - matches action button area */}
-            <TouchableOpacity 
+            <TouchableOpacity
               style={styles.headerSolColumn}
-              onPress={() => setShowQuickBuyDrawer(true)}
+              onPress={() => { doLightHaptic(); setShowQuickBuyDrawer(true); }}
               activeOpacity={0.7}
             >
               <Icons.Lightning width={12} height={12} color={COLORS.brandPrimary} />
@@ -1425,6 +1387,22 @@ export default function SearchScreen() {
               windowSize={21}
               ItemSeparatorComponent={null}
               style={styles.tableList}
+              disableVirtualization={false}
+              onScrollBeginDrag={() => {
+                // Ensure dropdown is closed when user starts scrolling for fewer overlaps
+                if (showFilterDropdown) closeFilterDropdown();
+              }}
+              // ✅ NEW: Pull-to-refresh functionality
+              refreshControl={
+                <RefreshControl
+                  refreshing={isRefreshing}
+                  onRefresh={handleRefresh}
+                  tintColor={COLORS.brandPrimary}
+                  title="Fetching latest data..."
+                  titleColor={COLORS.greyMid}
+                  progressBackgroundColor={COLORS.drawerBg}
+                />
+              }
             />
           </View>
         ) : (
@@ -1445,10 +1423,9 @@ export default function SearchScreen() {
       {/* Quick Buy Drawer */}
       <QuickBuyDrawer
         visible={showQuickBuyDrawer}
-        onClose={() => setShowQuickBuyDrawer(false)}
+        onClose={() => { doLightHaptic(); setShowQuickBuyDrawer(false); }}
       />
     </SafeAreaView>
   );
 }
 
- 

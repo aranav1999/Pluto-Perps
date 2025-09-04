@@ -7,8 +7,9 @@ import {
     ScrollView,
     Alert,
     ActivityIndicator,
-    SafeAreaView,
+    Image,
 } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { LinearGradient } from 'expo-linear-gradient';
 import { useNavigation } from '@react-navigation/native';
@@ -25,14 +26,24 @@ import { styles } from './WalletCustomizeScreen.styles';
 
 type WalletCustomizeScreenNavigationProp = NativeStackNavigationProp<RootStackParamList, 'WalletCustomizeScreen'>;
 
-// Emoji categories - trimmed to ensure consistent grid layout (40 emojis each = 5 rows of 8)
-const EMOJI_CATEGORIES = {
-    'Smileys & Emotion': ['😀', '😃', '😄', '😁', '😅', '😂', '🤣', '😊', '😇', '🙂', '🙃', '😉', '😌', '😍', '🥰', '😘', '😗', '😙', '😚', '😋', '😛', '😝', '😜', '🤪', '🤨', '🧐', '🤓', '😎', '🤩', '🥳', '😏', '😒', '😞', '😔', '😟', '😕', '🙁', '☹️', '😣', '😖'],
-    'Animals & Nature': ['🐶', '🐱', '🐭', '🐹', '🐰', '🦊', '🐻', '🐼', '🐨', '🐯', '🦁', '🐮', '🐷', '🐸', '🐵', '🐔', '🐧', '🐦', '🐤', '🐣', '🐥', '🦆', '🦅', '🦉', '🦇', '🐺', '🐗', '🐴', '🦄', '🐝', '🐛', '🦋', '🐌', '🐞', '🐜', '🦟', '🦗', '🕷️', '🕸️', '🦂'],
-    'Food & Drink': ['🍎', '🍊', '🍋', '🍌', '🍉', '🍇', '🍓', '🍈', '🍒', '🍑', '🥭', '🍍', '🥥', '🥝', '🍅', '🍆', '🥑', '🥦', '🥬', '🥒', '🌶️', '🌽', '🥕', '🧄', '🧅', '🥔', '🍠', '🥐', '🥯', '🍞', '🥖', '🥨', '🧀', '🥚', '🍳', '🧈', '🥞', '🧇', '🥓', '🥩'],
-    'Activities': ['⚽', '🏀', '🏈', '⚾', '🥎', '🎾', '🏐', '🏉', '🥏', '🎱', '🪀', '🏓', '🏸', '🏒', '🏑', '🥍', '🏏', '🪃', '🥅', '⛳', '🪁', '🏹', '🎣', '🤿', '🥊', '🥋', '🎽', '🛹', '🛷', '⛸️', '🥌', '🎿', '⛷️', '🏂', '🪂', '🏋️', '🤼', '🤸', '⛹️', '🤺'],
-    'Objects': ['⌚', '📱', '📲', '💻', '⌨️', '🖥️', '🖨️', '🖱️', '🖲️', '🕹️', '🗜️', '💽', '💾', '💿', '📀', '📼', '📷', '📸', '📹', '🎥', '📽️', '🎞️', '📞', '☎️', '📟', '📠', '📺', '📻', '🎙️', '🎚️', '🎛️', '🧭', '⏱️', '⏲️', '⏰', '🕰️', '⌛', '⏳', '📡', '🔋'],
-};
+// Emoji images from sendEmojis folder
+const SEND_EMOJI_IMAGES = [
+    require('@/assets/images/sendEmojis/Frame 1707480516.png'),
+    require('@/assets/images/sendEmojis/Frame 1707480517.png'),
+    require('@/assets/images/sendEmojis/Frame 1707480518.png'),
+    require('@/assets/images/sendEmojis/Frame 1707480519.png'),
+    require('@/assets/images/sendEmojis/Frame 1707480520.png'),
+    require('@/assets/images/sendEmojis/Frame 1707480521.png'),
+    require('@/assets/images/sendEmojis/Frame 1707480522.png'),
+    require('@/assets/images/sendEmojis/Frame 1707480523.png'),
+    require('@/assets/images/sendEmojis/Frame 1707480524.png'),
+    require('@/assets/images/sendEmojis/Frame 1707480525.png'),
+    require('@/assets/images/sendEmojis/Frame 1707480526.png'),
+    require('@/assets/images/sendEmojis/Frame 1707480527.png'),
+    require('@/assets/images/sendEmojis/Frame 1707480528.png'),
+    require('@/assets/images/sendEmojis/Frame 1707480531.png'),
+    require('@/assets/images/sendEmojis/Frame 1707480532.png'),
+];
 
 const WalletCustomizeScreen: React.FC = () => {
     const { t } = useTranslation();
@@ -40,18 +51,22 @@ const WalletCustomizeScreen: React.FC = () => {
     const walletAddress = useAppSelector((state) => state.auth.address);
     const { walletCustomization, loading, saveCustomization } = useWalletCustomizationRedux(walletAddress);
     const { showToast } = useToast();
+    const insets = useSafeAreaInsets();
 
     // State
     const [walletName, setWalletName] = useState('My Wallet');
-    const [selectedEmoji, setSelectedEmoji] = useState('😀');
-    const [activeCategory, setActiveCategory] = useState('Smileys & Emotion');
+    const [selectedEmojiIndex, setSelectedEmojiIndex] = useState(0);
     const [saving, setSaving] = useState(false);
     const [hasInitiallyLoaded, setHasInitiallyLoaded] = useState(false);
 
     // Update local state when wallet customization data loads
     useEffect(() => {
         setWalletName(walletCustomization.walletName);
-        setSelectedEmoji(walletCustomization.walletEmoji);
+        // Find the index of the current emoji image or default to 0
+        const currentEmojiIndex = SEND_EMOJI_IMAGES.findIndex((_, index) => 
+            `emoji_${index}` === walletCustomization.walletEmoji
+        );
+        setSelectedEmojiIndex(currentEmojiIndex >= 0 ? currentEmojiIndex : 0);
         if (!hasInitiallyLoaded && !loading) {
             setHasInitiallyLoaded(true);
         }
@@ -70,7 +85,8 @@ const WalletCustomizeScreen: React.FC = () => {
 
         setSaving(true);
         try {
-            await saveCustomization(walletName.trim(), selectedEmoji);
+            // Save with emoji index as identifier
+            await saveCustomization(walletName.trim(), `emoji_${selectedEmojiIndex}`);
 
             // Show global toast and navigate back
             showToast('Profile updated successfully!', false, true);
@@ -85,21 +101,23 @@ const WalletCustomizeScreen: React.FC = () => {
         }
     };
 
-    const handleEmojiSelect = useCallback((emoji: string) => {
-        setSelectedEmoji(emoji);
+    const handleEmojiSelect = useCallback((index: number) => {
+        setSelectedEmojiIndex(index);
     }, []);
 
-    const filteredEmojis = EMOJI_CATEGORIES[activeCategory as keyof typeof EMOJI_CATEGORIES] || [];
+    // Calculate proper top padding to avoid AppHeader overlap
+    // AppHeader height is approximately 60px, add minimal spacing
+    const contentTopPadding = 50;
 
     if (loading && !hasInitiallyLoaded) {
         return (
-            <SafeAreaView style={styles.container}>
+            <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
                 <AppHeader
                     title="Customize Wallet"
                     showBackButton={true}
                     showDefaultRightIcons={false}
                 />
-                <View style={styles.loadingContainer}>
+                <View style={[styles.loadingContainer, { paddingTop: contentTopPadding }]}>
                     <ActivityIndicator size="large" color={COLORS.brandPrimary} />
                     <Text style={styles.loadingText}>Loading wallet customization...</Text>
                 </View>
@@ -108,14 +126,18 @@ const WalletCustomizeScreen: React.FC = () => {
     }
 
     return (
-        <SafeAreaView style={styles.container}>
+        <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
             <AppHeader
                 title="Customize Wallet"
                 showBackButton={true}
                 showDefaultRightIcons={false}
             />
 
-            <View style={styles.content}>
+            <ScrollView
+                style={[styles.content, { paddingTop: contentTopPadding }]}
+                showsVerticalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+            >
                 {/* Preview Section */}
                 <View style={styles.previewSection}>
                     <Text style={styles.sectionTitle}>Preview</Text>
@@ -149,7 +171,10 @@ const WalletCustomizeScreen: React.FC = () => {
                                 style={styles.walletShineDiagonal}
                             />
 
-                            <Text style={styles.walletEmoji}>{selectedEmoji}</Text>
+                            <Image 
+                                source={SEND_EMOJI_IMAGES[selectedEmojiIndex]} 
+                                style={styles.walletEmojiImage}
+                            />
                         </View>
                         <Text style={styles.walletNamePreview}>{walletName || 'Wallet Name'}</Text>
                         <Text style={styles.walletAddressPreview}>
@@ -173,51 +198,37 @@ const WalletCustomizeScreen: React.FC = () => {
 
                 {/* Emoji Section */}
                 <View style={styles.emojiSection}>
-                    <Text style={styles.sectionTitle}>Emoji</Text>
-
-                    {/* Categories */}
-                    <ScrollView
-                        horizontal
-                        showsHorizontalScrollIndicator={false}
-                        style={styles.categoriesContainer}
-                    >
-                        {Object.keys(EMOJI_CATEGORIES).map((category) => (
-                            <TouchableOpacity
-                                key={category}
-                                style={[
-                                    styles.categoryButton,
-                                    activeCategory === category && styles.activeCategoryButton
-                                ]}
-                                onPress={() => setActiveCategory(category)}
-                            >
-                                <Text style={[
-                                    styles.categoryText,
-                                    activeCategory === category && styles.activeCategoryText
-                                ]}>
-                                    {category.split(' ')[0]}
-                                </Text>
-                            </TouchableOpacity>
-                        ))}
-                    </ScrollView>
+                    <Text style={styles.sectionTitle}>Avatar</Text>
 
                     {/* Emoji Grid */}
-                    <View style={styles.emojiGrid}>
-                        {filteredEmojis.map((emoji: string, index: number) => (
-                            <TouchableOpacity
-                                key={`${emoji}-${index}`}
-                                style={[
-                                    styles.emojiButton,
-                                    selectedEmoji === emoji && styles.selectedEmojiButton
-                                ]}
-                                onPress={() => handleEmojiSelect(emoji)}
-                            >
-                                <Text style={styles.emojiText}>{emoji}</Text>
-                            </TouchableOpacity>
-                        ))}
+                    <View style={styles.emojiGridWrapper}>
+                        <ScrollView
+                            style={styles.emojiGridContainer}
+                            showsVerticalScrollIndicator={false}
+                            nestedScrollEnabled={true}
+                        >
+                            <View style={styles.emojiGrid}>
+                                {SEND_EMOJI_IMAGES.map((imageSource, index) => (
+                                    <TouchableOpacity
+                                        key={index}
+                                        style={[
+                                            styles.emojiButton,
+                                            selectedEmojiIndex === index && styles.selectedEmojiButton
+                                        ]}
+                                        onPress={() => handleEmojiSelect(index)}
+                                    >
+                                        <Image 
+                                            source={imageSource} 
+                                            style={styles.emojiImage}
+                                        />
+                                    </TouchableOpacity>
+                                ))}
+                            </View>
+                        </ScrollView>
                     </View>
                 </View>
 
-            </View>
+            </ScrollView>
 
             {/* Fixed Save Button - Always Visible */}
             <View style={styles.saveButtonContainer}>

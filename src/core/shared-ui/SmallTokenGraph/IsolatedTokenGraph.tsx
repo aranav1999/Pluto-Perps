@@ -169,7 +169,7 @@ const IsolatedTokenGraph: React.FC<IsolatedTokenGraphProps> = ({
         return null;
     }
 
-    const strokeColor = localData.isPositive ? COLORS.brandPrimary : '#FF6B6B';
+    const strokeColor = localData.isPositive ? COLORS.neonGreen : COLORS.neonRed;
     const gradientId = `isolated-gradient-${localData.isPositive ? 'positive' : 'negative'}-${tokenAddress.slice(-6)}`;
 
     return (

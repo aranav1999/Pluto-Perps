@@ -244,42 +244,22 @@ const EmbeddedWalletAuth: React.FC<EmbeddedWalletAuthProps> = ({
   const dispatch = useAppDispatch();
   const analytics = useAnalytics();
   
-  // Local state to track which button is connecting
+  // ✅ SIMPLIFIED: Streamlined state management for better coordination
   const [connectingButton, setConnectingButton] = useState<string | null>(null);
-  // Track if authentication has actually started
-  const [authStarted, setAuthStarted] = useState(false);
 
-  // Debug logging for authentication state
+  // ✅ OPTIMIZED: Single effect for authentication state coordination
   useEffect(() => {
-    console.log('[EmbeddedWalletAuth] Auth state:', {
-      isAuthenticating,
-      connectingButton,
-      authStarted,
-      user: !!user,
-      solanaWallet: !!solanaWallet
-    });
-  }, [isAuthenticating, connectingButton, authStarted, user, solanaWallet]);
-  
-  // Track when authentication actually starts
-  useEffect(() => {
-    if (isAuthenticating && !authStarted) {
-      console.log('[EmbeddedWalletAuth] Authentication started');
-      setAuthStarted(true);
-    }
-  }, [isAuthenticating, authStarted]);
-
-  // Reset connecting button only when authentication that was started completes
-  useEffect(() => {
-    if (authStarted && !isAuthenticating && connectingButton) {
-      console.log('[EmbeddedWalletAuth] Authentication completed - resetting connecting button');
+    if (isAuthenticating && connectingButton) {
+      console.log(`[EmbeddedWalletAuth] ${connectingButton} authentication in progress`);
+    } else if (!isAuthenticating && connectingButton) {
+      // Authentication completed, reset connecting state
       const resetTimeout = setTimeout(() => {
         setConnectingButton(null);
-        setAuthStarted(false);
-      }, 500); // Small delay for smooth transition
+      }, 300); // Reduced delay for snappier UX
       
       return () => clearTimeout(resetTimeout);
     }
-  }, [authStarted, isAuthenticating, connectingButton]);
+  }, [isAuthenticating, connectingButton]);
 
   const loginWithMWA = async () => {
     console.log('[EmbeddedWalletAuth] MWA login button pressed');
@@ -303,7 +283,6 @@ const EmbeddedWalletAuth: React.FC<EmbeddedWalletAuthProps> = ({
           error_message: 'MWA not supported on this platform',
         });
         setConnectingButton(null);
-        setAuthStarted(false);
         onAuthError?.();
         return;
       }
@@ -317,7 +296,6 @@ const EmbeddedWalletAuth: React.FC<EmbeddedWalletAuthProps> = ({
           error_message: 'MWA modules not available in this environment',
         });
         setConnectingButton(null);
-        setAuthStarted(false);
         onAuthError?.();
         return;
       }
@@ -369,7 +347,7 @@ const EmbeddedWalletAuth: React.FC<EmbeddedWalletAuthProps> = ({
           wallet_address: base58Address,
         });
 
-        // First dispatch the loginSuccess action directly
+        // Dispatch login success for immediate state update
         dispatch(
           loginSuccess({
             provider: 'mwa',
@@ -377,16 +355,11 @@ const EmbeddedWalletAuth: React.FC<EmbeddedWalletAuthProps> = ({
           })
         );
 
-        // Then call the onWalletConnected callback
+        // Call the callback for LoginScreen coordination
         onWalletConnected({
           provider: 'mwa',
           address: base58Address,
         });
-
-        // Navigate to MainTabs after a short delay
-        setTimeout(() => {
-          navigation.navigate('MainTabs' as never);
-        }, 100);
       } else {
         console.log('MWA connection failed: No accounts found');
         analytics.trackLoginFailure({
@@ -395,7 +368,6 @@ const EmbeddedWalletAuth: React.FC<EmbeddedWalletAuthProps> = ({
           error_message: 'No accounts found in MWA authorization result',
         });
         setConnectingButton(null);
-        setAuthStarted(false);
         onAuthError?.();
       }
     } catch (error) {
@@ -420,14 +392,15 @@ const EmbeddedWalletAuth: React.FC<EmbeddedWalletAuthProps> = ({
       }
       
       setConnectingButton(null);
-      setAuthStarted(false);
       onAuthError?.();
     }
   };
 
-  // If user + solanaWallet are present, it implies a Privy login
+  // ✅ FIXED: Prevent multiple login triggers with connection tracking
+  const hasTriggeredConnectionRef = useRef(false);
+
   useEffect(() => {
-    if (authConfig.provider === 'privy' && user && onWalletConnected) {
+    if (authConfig.provider === 'privy' && user && onWalletConnected && !hasTriggeredConnectionRef.current) {
       console.log('Checking Privy wallet status after auth...');
       
       if (!solanaWallet) {
@@ -454,6 +427,7 @@ const EmbeddedWalletAuth: React.FC<EmbeddedWalletAuthProps> = ({
         // Only proceed if we have a valid public key
         if (walletPublicKey) {
           console.log('Found Solana wallet with public key:', walletPublicKey);
+          hasTriggeredConnectionRef.current = true; // ✅ PREVENT DUPLICATES
           onWalletConnected({ provider: 'privy', address: walletPublicKey });
         } else {
           console.log('Wallet found but public key is null');
@@ -482,7 +456,6 @@ const EmbeddedWalletAuth: React.FC<EmbeddedWalletAuthProps> = ({
     } catch (error) {
       console.log('Google login cancelled or failed:', error);
       setConnectingButton(null);
-      setAuthStarted(false);
       onAuthError?.();
     }
   };
@@ -508,7 +481,6 @@ const EmbeddedWalletAuth: React.FC<EmbeddedWalletAuthProps> = ({
             error_message: 'Apple login not available on this platform',
           });
           setConnectingButton(null);
-          setAuthStarted(false);
           onAuthError?.();
           return;
         }
@@ -523,7 +495,6 @@ const EmbeddedWalletAuth: React.FC<EmbeddedWalletAuthProps> = ({
       if (error instanceof Error && (error.message.includes('cancelled') || error.message.includes('cancel'))) {
         console.log('User cancelled Apple login');
         setConnectingButton(null);
-        setAuthStarted(false);
         onAuthError?.();
         return;
       }
@@ -531,7 +502,6 @@ const EmbeddedWalletAuth: React.FC<EmbeddedWalletAuthProps> = ({
       // For non-cancellation errors, just log and reset silently
       console.log('Apple login error:', error);
       setConnectingButton(null);
-      setAuthStarted(false);
       onAuthError?.();
     }
   };
@@ -554,7 +524,6 @@ const EmbeddedWalletAuth: React.FC<EmbeddedWalletAuthProps> = ({
     } catch (error) {
       console.log('Email login cancelled or failed:', error);
       setConnectingButton(null);
-      setAuthStarted(false);
       onAuthError?.();
     }
   };

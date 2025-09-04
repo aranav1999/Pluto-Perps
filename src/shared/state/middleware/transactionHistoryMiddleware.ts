@@ -3,8 +3,7 @@ import { loginSuccess } from '../auth/reducer';
 import { autoFetchTransactionHistory } from '../transactionHistory/reducer';
 
 /**
- * Middleware that automatically triggers transaction history fetch when user logs in
- * or when the app starts with an existing session
+ * ✅ SIMPLIFIED: Middleware that delays transaction history fetch for smoother login UX
  */
 export const transactionHistoryMiddleware: Middleware = (store) => (next) => (action) => {
   // Call the next middleware first
@@ -15,10 +14,13 @@ export const transactionHistoryMiddleware: Middleware = (store) => (next) => (ac
     const { address } = action.payload;
     
     if (address) {
-      console.log('Login detected, immediately fetching transaction history for:', address);
+      console.log('Login detected, scheduling delayed transaction history fetch');
       
-      // Dispatch auto-fetch transaction history immediately (no delay)
-      (store.dispatch as any)(autoFetchTransactionHistory(address));
+      // ✅ SIMPLE: Delay transaction history fetch to not block login UX
+      setTimeout(() => {
+        console.log('Starting background transaction history fetch');
+        (store.dispatch as any)(autoFetchTransactionHistory(address));
+      }, 3000); // 3 second delay to let login flow complete
     }
   }
 

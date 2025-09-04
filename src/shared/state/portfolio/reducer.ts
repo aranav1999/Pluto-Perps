@@ -11,6 +11,7 @@ import { triggerPositionsRefresh } from '../perpsPositions';
 import type { WithdrawFlowState, WithdrawErrorType } from '@/services/withdrawFlowManager';
 import type { DepositFlowState, DepositErrorCode } from '@/services/depositFlowManager';
 import { fetchUserPositions } from '@/shared/state/perpsPositions/reducer';
+import { createAccountCacheService } from '@/shared/hooks/useAccountCache';
 
 const HIDDEN_TOKENS_STORAGE_KEY = '@pluto_wallet_hidden_tokens';
 
@@ -553,14 +554,9 @@ const refreshPerpBalance = createAsyncThunk(
         }
         
         return rejectWithValue('Drift service not available');
-      }
-      
-      console.log('✅ Got drift service, attempting balance fetch with robust strategy...');
-      
+      }      
       // ✅ ENHANCED STRATEGY: Try to fetch balances directly first, then check account existence
       try {
-        console.log('💰 Strategy 1: Attempting direct balance fetch...');
-        
         // Try to get balance data directly - if this succeeds, account definitely exists
         const [
           totalCollateral,
@@ -619,6 +615,22 @@ const refreshPerpBalance = createAsyncThunk(
         
         // Trigger positions refresh in background - don't wait for it
         dispatch(triggerPositionsRefresh(walletAddress));
+        
+        // ✅ CRITICAL FIX: Update verification cache when balance fetch succeeds
+        try {
+          const cacheService = createAccountCacheService(dispatch);
+          const currentSubAccount = driftService.getActiveSubAccountId();
+          
+          cacheService.cacheVerification({
+            walletAddress,
+            subAccountId: currentSubAccount,
+            hasAccount: true, // Balance fetch succeeded - account definitely exists
+            source: 'sdk'
+          });
+          console.log('✅ Updated verification cache from successful balance fetch');
+        } catch (cacheError) {
+          console.warn('⚠️ Failed to update verification cache from balance fetch:', cacheError);
+        }
         
         return { balance: totalCollateralUsd, hasUserAccount: true, freeCollateral: freeCollateralUsd, fromCache: false };
         
@@ -1019,6 +1031,8 @@ const portfolioSlice = createSlice({
         state.heliusLoading = false;
         state.heliusData = action.payload;
         state.lastUpdated = Date.now();
+        // ✅ CRITICAL FIX: Set isInitialized on ANY successful portfolio data load
+        state.isInitialized = true;
         portfolioSlice.caseReducers.updateComputedValues(state);
       })
       .addCase(fetchHeliusPortfolio.rejected, (state, action) => {
@@ -1036,6 +1050,8 @@ const portfolioSlice = createSlice({
         state.birdeyeLoading = false;
         state.birdeyeData = action.payload;
         state.lastUpdated = Date.now();
+        // ✅ CRITICAL FIX: Set isInitialized on ANY successful portfolio data load
+        state.isInitialized = true;
         portfolioSlice.caseReducers.updateComputedValues(state);
       })
       .addCase(fetchBirdeyePortfolio.rejected, (state, action) => {

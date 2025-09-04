@@ -37,7 +37,7 @@ export const HeaderActions: React.FC<HeaderActionsProps> = ({
               style={styles.buttonShineGradient}
             />
           </View>
-          <Icons.SendIcon width={22} height={22} color={COLORS.white} />
+          <Icons.new_send width={22} height={22} color={COLORS.white} />
         </View>
         <Text style={styles.actionButtonText}>Send</Text>
       </TouchableOpacity>

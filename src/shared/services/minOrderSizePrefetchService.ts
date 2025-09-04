@@ -1,7 +1,7 @@
 import { minOrderSizeCache } from './minOrderSizeCache';
 import { unifiedDriftManager } from './unifiedDriftManager';
 import { dataPrefetchService } from './dataPrefetchService';
-import { SUPPORTED_MARKET_INDICES } from '@/shared/config/markets';
+import { dynamicMarketService } from './dynamicMarketService';
 
 class MinOrderSizePrefetchService {
   private static instance: MinOrderSizePrefetchService;
@@ -20,10 +20,28 @@ class MinOrderSizePrefetchService {
   }
 
   /**
-   * Start automatic prefetching of min order size data for all supported markets
+   * Start prefetching min order size data
    */
   async startPrefetching(walletAddress: string): Promise<void> {
     console.log('🚀 Starting min order size prefetching for wallet:', walletAddress.substring(0, 8) + '...');
+    
+    // Check for warm start and defer if needed
+    try {
+      const { store } = require('@/shared/state/store');
+      const state = store.getState();
+      const persistentState = state?.driftServicePersistent;
+      
+      if (persistentState?.core?.walletAddress === walletAddress && 
+          persistentState?.core?.isValid &&
+          (Date.now() - persistentState.core.lastSuccessfulInit) < 5000) {
+        setTimeout(() => {
+          this.startPrefetching(walletAddress);
+        }, 2000);
+        return;
+      }
+    } catch (error) {
+      // Proceed normally if check fails
+    }
     
     // Check if we need to prefetch (throttle requests)
     const now = Date.now();
@@ -68,6 +86,15 @@ class MinOrderSizePrefetchService {
         return;
       }
 
+      // Get all active markets from dynamic service
+      const allActiveMarkets = dynamicMarketService.getAllActiveMarkets();
+      if (allActiveMarkets.length === 0) {
+        console.warn('⚠️ No active markets found from dynamic market service');
+        return;
+      }
+
+      console.log(`📊 Fetching min order sizes for ${allActiveMarkets.length} active markets...`);
+
       // We also need current prices for USD calculations - try to get from markets data
       let marketsData: Array<{ symbol: string; marketIndex: number; price: number }> = [];
       try {
@@ -75,7 +102,7 @@ class MinOrderSizePrefetchService {
         const prefetchedData = dataPrefetchService.getPrefetchedData();
         
         if (prefetchedData.isReady && prefetchedData.markets) {
-          marketsData = SUPPORTED_MARKET_INDICES.map(({ symbol, marketIndex }) => {
+          marketsData = allActiveMarkets.map(({ symbol, marketIndex }) => {
             const market = prefetchedData.markets?.find(m => m.ticker_id === symbol);
             const price = market ? parseFloat(market.last_price) : 0;
             return { symbol, marketIndex, price };
@@ -89,7 +116,7 @@ class MinOrderSizePrefetchService {
 
       // Fetch min order size for all markets in parallel with retry logic
       const orderSizeResults = await Promise.allSettled(
-        SUPPORTED_MARKET_INDICES.map(({ symbol, marketIndex }) => {
+        allActiveMarkets.map(({ symbol, marketIndex }) => {
           const marketData = marketsData.find(m => m.marketIndex === marketIndex);
           const price = marketData?.price || 0;
           return this.fetchMinOrderSizeWithRetry(driftService, marketIndex, symbol, price);
@@ -108,7 +135,7 @@ class MinOrderSizePrefetchService {
       let failureCount = 0;
 
       orderSizeResults.forEach((result, index) => {
-        const { symbol, marketIndex } = SUPPORTED_MARKET_INDICES[index];
+        const { symbol, marketIndex } = allActiveMarkets[index];
         
         if (result.status === 'fulfilled' && result.value) {
           successfulResults.push({
@@ -244,7 +271,7 @@ class MinOrderSizePrefetchService {
         priceToUse = parseFloat(selectedMarket.last_price);
       }
 
-      const marketSymbol = SUPPORTED_MARKET_INDICES.find(m => m.marketIndex === marketIndex)?.symbol || `Market-${marketIndex}`;
+      const marketSymbol = dynamicMarketService.getSymbolByMarketIndex(marketIndex) || `Market-${marketIndex}`;
       const result = await this.fetchMinOrderSizeWithRetry(driftService, marketIndex, marketSymbol, priceToUse || 0);
       
       if (result) {
@@ -283,7 +310,8 @@ class MinOrderSizePrefetchService {
     }
     
     // If we have cached data for less than half the markets, force refresh
-    if (cachedOrderSizes.size < SUPPORTED_MARKET_INDICES.length / 2) {
+    const allActiveMarkets = dynamicMarketService.getAllActiveMarkets();
+    if (cachedOrderSizes.size < allActiveMarkets.length / 2) {
       return true;
     }
     

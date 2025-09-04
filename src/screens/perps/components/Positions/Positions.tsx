@@ -15,6 +15,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { BlurView } from 'expo-blur';
 import styles from './styles';
 import { PollingState } from '@/shared/state/perpsPositions/pollingTypes';
+import { getMarketImageUrl } from '@/shared/config/marketImages';
 import meanPluto from '@/assets/images/mean_pluto.png';
 
 interface Position {
@@ -32,7 +33,7 @@ interface Position {
   liquidationPrice: number;
   baseAssetAmount: number;
   notionalValue: number;
-  // ✅ Enhanced optimistic position support
+  baseAssetAmountPrecise: string;
   isOptimistic?: boolean;
   optimisticId?: string;
   optimisticTimestamp?: number;
@@ -42,7 +43,6 @@ interface Position {
 interface PositionsProps {
   positions: Position[];
   isLoadingPositions: boolean;
-  // ✅ NEW: Manual loading state for refresh icon only
   isManualRefreshLoading?: boolean;
   onClosePosition: (marketIndex: number) => Promise<{ success: boolean; message?: string }>;
   onEditStopLoss: (position: Position) => void;
@@ -62,31 +62,20 @@ interface PositionsProps {
   };
   onDismissClosingStatus?: () => void;
   onRefreshClosingStatus?: () => Promise<void>;
-  // ✅ NEW: Polling state for PnL modal timing
-  pollingState?: string;
+  // ✅ SIMPLIFIED: Polling active state
+  isPollingActive?: boolean;
   formatUsd: (value: number) => string;
   getProfitColor: (value: number) => string;
   getProfitPrefix: (value: number) => string;
   // ✅ NEW: Screen focus detection
   isScreenFocused?: boolean;
+  // ✅ NEW: Drift service readiness to prevent loading flicker
+  isDriftServiceReady?: boolean;
 }
 
-// Get token image URL - same as PerpPositionCard
+// ✅ UPDATED: Use dynamic S3 CDN image service instead of hardcoded mappings
 const getTokenImageUrl = (tokenSymbol: string): string => {
-  const tokenImages: Record<string, string> = {
-    'BTC': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/9n4nbM75f5Ui33ZbPYXn59EwSgE8CGsHtAeTH5YFeJ9E/logo.png',
-    'SOL': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/So11111111111111111111111111111111111111112/logo.png',
-    'ETH': 'https://drift-public.s3.eu-central-1.amazonaws.com/assets/icons/markets/eth-v1.svg',
-    'SUI': 'https://pbs.twimg.com/profile_images/1928528183466373120/4xpp6RSr_400x400.jpg',
-    'WIF': 'https://dd.dexscreener.com/ds-data/tokens/solana/EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm.png',
-    'TAO': 'https://s2.coinmarketcap.com/static/img/coins/64x64/22974.png',
-    'XRP': 'https://pbs.twimg.com/profile_images/1864533793945640960/7aJUzLpc_400x400.jpg',
-    'BNB': 'https://drift-public.s3.eu-central-1.amazonaws.com/assets/icons/markets/bnb.svg',
-    '1MBONK': 'https://arweave.net/hQiPZOsRZXGXBJd_82PhVdlM_hACsT_q6wqwf5cSY7I',
-    'HYPE': 'https://pbs.twimg.com/profile_images/1646991609416806408/vKLEZxhh_400x400.png'
-  };
-
-  return tokenImages[tokenSymbol] || tokenImages['SOL']; // fallback to SOL
+  return getMarketImageUrl(tokenSymbol);
 };
 
 // ✅ REMOVED: PendingOrderCard component - optimistic positions now handled in PerpPositionCard
@@ -109,13 +98,15 @@ const Positions: React.FC<PositionsProps> = ({
   closingPositionInfo,
   onDismissClosingStatus,
   onRefreshClosingStatus,
-  // ✅ NEW: Polling state and modal props
-  pollingState = 'idle',
+  // ✅ SIMPLIFIED: Polling active state
+  isPollingActive = false,
   formatUsd,
   getProfitColor,
   getProfitPrefix,
   // ✅ NEW: Screen focus detection
   isScreenFocused = true,
+  // ✅ NEW: Drift service readiness to prevent loading flicker
+  isDriftServiceReady = true,
 }) => {
   // ✅ REMOVED: PnL modal state and handlers - only HomeScreen manages the modal now
 
@@ -126,57 +117,20 @@ const Positions: React.FC<PositionsProps> = ({
     onRefresh(); // Just call the parent refresh function
   };
 
-  // 🔍 LOG: Positions data in Positions component
-  console.log(`🔍 Positions.render - Positions data for UI:`, {
-    positionsCount: positions.length,
-    isLoadingPositions,
-    isManualRefreshLoading, // ✅ NEW: Manual refresh loading state
-    isWaitingForNewPosition,
-    showToastType: typeof showToast,
-    showToastDefined: !!showToast,
-    positions: positions.map(pos => ({
-      marketIndex: pos.marketIndex,
-      market: pos.market,
-      direction: pos.direction,
-      pnlValue: pos.pnlValue,
-      collateral: pos.collateral,
-      leverage: pos.leverage
-    })),
-    // ✅ REMOVED: pendingOrderInfo - now handled via optimistic positions in Redux
-    closingPositionInfo: closingPositionInfo ? {
-      marketIndex: closingPositionInfo.marketIndex,
-      direction: closingPositionInfo.direction,
-      status: closingPositionInfo.status
-    } : null,
-    dataFlow: 'Redux state → Positions component → PerpPositionCard (manual refresh isolated)'
-  });
-
   // ✅ REMOVED: Helper functions now received as props
 
   const hasPositions = positions.length > 0;
   const hasOptimisticPositions = positions.some(pos => pos.isOptimistic);
   const hasOnlyOptimisticPositions = hasPositions && positions.every(pos => pos.isOptimistic);
 
-  // ✅ FIXED: Only show loading when truly no positions exist - let optimistic positions show immediately
-  const showStableLoading = (isLoadingPositions && !hasPositions) ||
-    (isWaitingForNewPosition && !hasPositions);
-  // Removed: || hasOnlyOptimisticPositions - this was hiding optimistic positions!
-
-  console.log('🔍 Positions loading state:', {
-    hasPositions,
-    hasOptimisticPositions,
-    hasOnlyOptimisticPositions,
-    isLoadingPositions,
-    isWaitingForNewPosition,
-    showStableLoading
-  });
-
+  // ✅ REMOVED: No loading shimmers for positions section
+  const showStableLoading = false; // Always false - no loading shimmers
   return (
     <View style={styles.positionsSection}>
       {/* Positions Header */}
       <View style={styles.positionsSectionHeader}>
-        <Text style={styles.positionsSectionTitle}>Positions</Text>
-        <TouchableOpacity
+        <Text style={styles.positionsSectionTitle}>Open Positions</Text>
+        {/* <TouchableOpacity
           style={styles.refreshButton}
           onPress={handleManualRefresh}
           disabled={isManualRefreshLoading}
@@ -186,7 +140,7 @@ const Positions: React.FC<PositionsProps> = ({
           ) : (
             <Text style={{ color: COLORS.brandPrimary, fontSize: 18, fontWeight: '600' }}>↻</Text>
           )}
-        </TouchableOpacity>
+        </TouchableOpacity> */}
       </View>
 
       {showStableLoading ? (
@@ -285,8 +239,8 @@ const Positions: React.FC<PositionsProps> = ({
               })}
             </View>
           ) : (
-            // ✅ STABLE UI: Only show "No positions" when truly no positions and not loading
-            !isLoadingPositions && !isWaitingForNewPosition ? (
+            // ✅ STABLE UI: Show "No positions" when no positions and not showing skeleton
+            !showStableLoading ? (
               <View style={styles.noPositionsContainer}>
                 <Image source={meanPluto} style={styles.noPositionsImage} />
                 <Text style={styles.noPositionsTitle}>No open positions!</Text>

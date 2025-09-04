@@ -1,17 +1,23 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { Alert } from 'react-native';
 import axios from 'axios';
-import { DriftMarket, Markets24hApiResponse, transformMarkets24hToDriftMarket } from '@/shared/types/drift';
+import { 
+  DriftMarket, 
+  Markets24hApiResponse, 
+  transformMarkets24hToDriftMarket,
+  PerpMarketAccountsApiResponse,
+  getValidMarketIndices 
+} from '@/shared/types/drift';
 import { dataPrefetchService } from '@/shared/services/dataPrefetchService';
 import { TOKEN_ADDRESSES, TOKEN_IMAGES } from '@/shared/config/tokenMaps';
-import { SUPPORTED_MARKET_INDICES } from '@/shared/config/markets';
+import { FALLBACK_MARKET_INDICES } from '@/shared/config/markets';
 
-// Extract just the symbols for easy reference
-const SUPPORTED_MARKETS = SUPPORTED_MARKET_INDICES.map(m => m.symbol);
+// ✅ REMOVED: No longer filtering to only supported markets - use ALL markets
+// const SUPPORTED_MARKETS = SUPPORTED_MARKET_INDICES.map(m => m.symbol);
 
 // Create placeholder markets with hardcoded names and basic data - memoized to prevent recreation
 // CRITICAL: Use actual market indices from Drift SDK, NOT array indices
-const PLACEHOLDER_MARKETS: DriftMarket[] = SUPPORTED_MARKET_INDICES.map((marketConfig) => {
+const PLACEHOLDER_MARKETS: DriftMarket[] = FALLBACK_MARKET_INDICES.map((marketConfig) => {
   const baseCurrency = marketConfig.baseAssetSymbol;
   return {
     ticker_id: marketConfig.symbol,
@@ -75,20 +81,18 @@ export const usePerpsData = () => {
         const prefetchedData = dataPrefetchService.getPrefetchedData();
         
         if (prefetchedData.isReady && prefetchedData.markets) {
-          console.log('✅ Using prefetched markets data, filtering for supported markets');
+          console.log('✅ Using prefetched markets data - ALL MARKETS (no filtering)');
           
-          // Filter prefetched data to only include our supported markets
-          const filteredMarkets = prefetchedData.markets.filter((market) => 
-            SUPPORTED_MARKETS.includes(market.ticker_id as any)
+          // ✅ UPDATED: Use ALL markets from prefetch, no filtering
+          const allMarkets = prefetchedData.markets as DriftMarket[];
+          
+          // Sort by volume (highest first) instead of hardcoded order
+          const sortedMarkets = allMarkets.sort((a, b) => 
+            parseFloat(b.quote_volume || '0') - parseFloat(a.quote_volume || '0')
           );
           
-          // Sort by our preferred order (BTC first, then SOL, etc.)
-          const sortedMarkets = SUPPORTED_MARKETS.map(tickerId => 
-            filteredMarkets.find(market => market.ticker_id === tickerId)
-          ).filter(Boolean) as DriftMarket[];
-          
           if (sortedMarkets.length > 0) {
-            console.log('📊 Updating markets with real price data');
+            console.log(`📊 Updating markets with real price data: ${sortedMarkets.length} markets`);
             setMarkets(prevMarkets => {
               // Only update if data actually changed
               const hasChanges = sortedMarkets.some((newMarket, index) => {
@@ -117,25 +121,51 @@ export const usePerpsData = () => {
         }
         
         // Fallback to fetching data if prefetch not ready
-        console.log('⚠️ Prefetched data not ready, fetching from API...');
+        console.log('⚠️ Prefetched data not ready, fetching with perpmarketaccounts filtering...');
         
-        const response = await axios.get<Markets24hApiResponse>(
-          'https://mainnet-beta.api.drift.trade/markets24h',
-        );
+        let sortedMarkets: DriftMarket[] = [];
         
-        // Transform and filter to only include our supported PERP markets
-        const allPerpMarkets = response.data.data
-          .filter(m => m.marketType.perp) // Only PERP markets
-          .map(transformMarkets24hToDriftMarket); // Transform to DriftMarket format
+        try {
+          // Fetch valid market indices from perpmarketaccounts API first
+          const perpMarketAccountsResponse = await axios.get<PerpMarketAccountsApiResponse>(
+            'https://mainnet-beta.api.drift.trade/stats/perpmarketaccounts'
+          );
           
-        const filteredMarkets = allPerpMarkets.filter((market: DriftMarket) => 
-          SUPPORTED_MARKETS.includes(market.ticker_id as any)
-        );
-        
-        // Sort by our preferred order
-        const sortedMarkets = SUPPORTED_MARKETS.map(tickerId => 
-          filteredMarkets.find((market: DriftMarket) => market.ticker_id === tickerId)
-        ).filter(Boolean) as DriftMarket[];
+          const validMarketIndices = getValidMarketIndices(perpMarketAccountsResponse.data.result);
+          console.log(`🔍 Found ${validMarketIndices.size} valid markets from perpmarketaccounts API`);
+          
+          // Fetch markets from markets24h API
+          const response = await axios.get<Markets24hApiResponse>(
+            'https://mainnet-beta.api.drift.trade/markets24h',
+          );
+          
+          // Transform and filter PERP markets based on valid market indices
+          const allPerpMarkets = response.data.data
+            .filter(m => m.marketType.perp) // Only PERP markets
+            .filter(m => validMarketIndices.has(m.marketIndex)) // Filter by valid market indices
+            .map(transformMarkets24hToDriftMarket); // Transform to DriftMarket format
+            
+          // Use filtered markets, sorted by volume
+          sortedMarkets = allPerpMarkets.sort((a, b) => 
+            parseFloat(b.quote_volume || '0') - parseFloat(a.quote_volume || '0')
+          );
+          
+        } catch (filterError) {
+          console.error('❌ Failed to fetch with filtering, falling back to unfiltered:', filterError);
+          
+          // Final fallback: fetch without filtering
+          const response = await axios.get<Markets24hApiResponse>(
+            'https://mainnet-beta.api.drift.trade/markets24h',
+          );
+          
+          const allPerpMarkets = response.data.data
+            .filter(m => m.marketType.perp) // Only PERP markets
+            .map(transformMarkets24hToDriftMarket); // Transform to DriftMarket format
+            
+          sortedMarkets = allPerpMarkets.sort((a, b) => 
+            parseFloat(b.quote_volume || '0') - parseFloat(a.quote_volume || '0')
+          );
+        }
         
         if (sortedMarkets.length > 0) {
           console.log(`📊 Updated ${sortedMarkets.length} markets with real price data:`, sortedMarkets.map(m => `${m.ticker_id}: $${m.last_price}`));

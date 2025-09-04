@@ -11,16 +11,18 @@ import {
   Modal,
   Text,
   TouchableOpacity,
-
+  Easing,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { BlurView } from 'expo-blur';
-import { useNavigation, useFocusEffect, useIsFocused } from '@react-navigation/native';
+import { useNavigation, useFocusEffect, useIsFocused, useRoute } from '@react-navigation/native';
 import { useToast } from '@/shared/contexts/ToastContext';
 import BN from 'bn.js';
 import { PnLSummaryModal } from '@/screens/Home/components/PnLSummaryModal';
 import { useAnalytics } from '@/shared/services/analyticsService';
 import { lamportsToUsdc } from '@/shared/utils/precisionMath';
+import { getMarketImageUrl } from '@/shared/config/marketImages';
+// ✅ SIMPLIFIED: Simple poller is managed automatically by hooks
 
 import styles from './PerpsScreen.styles';
 import COLORS from '@/assets/colors';
@@ -34,11 +36,9 @@ import { store } from '@/shared/state/store';
 
 // Import components
 import PerpsHeader, { AnimatedHeaderBlur } from './components/PerpsHeader';
-import PriceInfoModal from './components/PriceInfoModal';
+import PriceInfoCard from './components/PriceInfoModal';
 import MarketSelectModal from './components/MarketSelectModal';
-import DepositModal from './components/DepositModal';
-import WithdrawModal from './components/WithdrawModal';
-import TokenSelectionModal from './components/TokenSelectionModal';
+// Removed: DepositModal, WithdrawModal, TokenSelectionModal - now handled on HomeScreen
 import OrderConfirmationModal from './components/OrderConfirmationModal';
 import OrdersModal from './components/OrdersModal';
 import Positions from './components/Positions';
@@ -53,7 +53,7 @@ import { usePerpsOrders } from './hooks/usePerpsOrders';
 import { usePerpsPositions } from './hooks/usePerpsPositions';
 import { usePerpsModals } from './hooks/usePerpsModals';
 import { useDrift } from '@/modules/wallet-providers/hooks/useDriftClient';
-import { TokenInfo } from '@/modules/data-module/types/tokenTypes';
+// Removed: TokenInfo import - no longer needed for deposit/withdraw functionality
 
 // Import utils
 import { formatOrderDirection, formatOrderType, formatOrderStatus, getOrderStatusColor, getDirectionColor } from './utils/perpsUtils';
@@ -64,50 +64,20 @@ import { useBalanceRefresh } from '@/shared/hooks/useBalanceRefresh';
 // Import max leverage caching service
 import { maxLeveragePrefetchService } from '@/shared/services/maxLeveragePrefetchService';
 
-const DEPOSIT_TOKENS: TokenInfo[] = [
-  {
-    symbol: 'SOL',
-    name: 'Solana',
-    address: 'So11111111111111111111111111111111111111112',
-    decimals: 9,
-    logoURI: '',
-  },
-  {
-    symbol: 'USDC',
-    name: 'USDC',
-    address: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
-    decimals: 6,
-    logoURI: '',
-  },
-  {
-    symbol: 'SEND',
-    name: 'Send',
-    address: 'SENDdRQtYMWaQrBroBrJ2Q53fgVuq95CV9UPGEvpCxa',
-    decimals: 6,
-    logoURI: '',
-  },
-];
+// Import drift services for oracle price
+import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
+import { getMarketIndexBySymbol } from '@/shared/config/markets';
 
-// Token image mapping - same as used in other components
+// Removed: DEPOSIT_TOKENS - deposit functionality moved to HomeScreen
+
+// ✅ UPDATED: Use dynamic S3 CDN image service instead of hardcoded mappings
 const getTokenImageUrl = (tokenSymbol: string): string => {
-  const tokenImages: Record<string, string> = {
-    'BTC': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/9n4nbM75f5Ui33ZbPYXn59EwSgE8CGsHtAeTH5YFeJ9E/logo.png',
-    'SOL': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/So11111111111111111111111111111111111111112/logo.png',
-    'ETH': 'https://drift-public.s3.eu-central-1.amazonaws.com/assets/icons/markets/eth-v1.svg',
-    'SUI': 'https://pbs.twimg.com/profile_images/1928528183466373120/4xpp6RSr_400x400.jpg',
-    'WIF': 'https://dd.dexscreener.com/ds-data/tokens/solana/EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm.png',
-    'TAO': 'https://s2.coinmarketcap.com/static/img/coins/64x64/22974.png',
-    'XRP': 'https://pbs.twimg.com/profile_images/1864533793945640960/7aJUzLpc_400x400.jpg',
-    'BNB': 'https://drift-public.s3.eu-central-1.amazonaws.com/assets/icons/markets/bnb.svg',
-    '1MBONK': 'https://arweave.net/hQiPZOsRZXGXBJd_82PhVdlM_hACsT_q6wqwf5cSY7I',
-    'HYPE': 'https://pbs.twimg.com/profile_images/1646991609416806408/vKLEZxhh_400x400.png'
-  };
-
-  return tokenImages[tokenSymbol] || tokenImages['SOL']; // fallback to SOL
+  return getMarketImageUrl(tokenSymbol);
 };
 
 const PerpsScreen = () => {
   const navigation = useNavigation();
+  const route = useRoute();
   const scrollRef = useRef<ScrollView>(null);
   const dispatch = useAppDispatch();
   const isFocused = useIsFocused();
@@ -119,10 +89,19 @@ const PerpsScreen = () => {
   // ✅ NEW: Ref for Positions section to enable smooth navigation
   const positionsRef = useRef<View>(null);
 
-
-
   // ✅ NEW: Ref for Chart to enable immediate position removal
   const chartRef = useRef<any>(null);
+
+  // ✅ NEW: Oracle price state for real-time data (replaces chart currentPrice)
+  const [oraclePrice, setOraclePrice] = useState<number | null>(null);
+  const lastOraclePriceRef = useRef<number | null>(null);
+
+  // ✅ NEW: Price info card animation values - similar to BalanceSection
+  const priceInfoCardOpacity = useRef(new Animated.Value(0)).current;
+  const priceInfoCardScale = useRef(new Animated.Value(0.95)).current;
+  const priceInfoCardRotateX = useRef(new Animated.Value(90)).current; // Vertical flip from outward (+90° to 0°)
+  const priceInfoCardTranslateY = useRef(new Animated.Value(-10)).current;
+  const priceInfoContainerHeight = useRef(new Animated.Value(0)).current; // Spacer to preserve original positions
 
 
 
@@ -155,10 +134,16 @@ const PerpsScreen = () => {
     }
   }, [walletAddress]);
 
+
+
   // Toast state - removed local state, now using global context
 
   // Welcome popup state
   const [isWelcomePopupVisible, setWelcomePopupVisible] = useState(false);
+
+  // ✅ NEW: Price info card state - similar to BalanceSection
+  const [isPriceInfoCardVisible, setIsPriceInfoCardVisible] = useState(false);
+  const [shouldShowPriceInfoCard, setShouldShowPriceInfoCard] = useState(false);
 
   // Function to open cross margin modal
   const openCrossMarginModal = useCallback(() => {
@@ -174,40 +159,28 @@ const PerpsScreen = () => {
     perpBalanceRaw: balanceRaw, // ✅ NEW: Get raw BN balance
     perpBalanceLoading: isLoadingBalance,
     hasPerpUserAccount: hasUserAccount,
-    isProcessingDeposit,
-    isProcessingWithdraw,
-    walletBalances,
-    freeCollateral,
-    handleDeposit: handleDriftDeposit,
-    handleWithdraw,
-    actualSolBalance,
-    actualUsdcBalance,
-    actualSendBalance,
-    solPrice,
-    usdcPrice,
-    sendPrice,
-    // ✅ NEW: Enhanced deposit flow state
-    depositStateDescription,
-    clearDepositState,
-    // ✅ NEW: Enhanced withdrawal flow state
-    withdrawStateDescription,
-    clearWithdrawState
+    // Removed: isProcessingDeposit, isProcessingWithdraw - handled on HomeScreen
+    // Removed: walletBalances, handleDeposit, handleWithdraw - handled on HomeScreen
+    // Removed: actualSolBalance, actualUsdcBalance, actualSendBalance - handled on HomeScreen
+    // Removed: solPrice, usdcPrice, sendPrice - handled on HomeScreen
+    // Removed: depositStateDescription, clearDepositState - handled on HomeScreen
+    // Removed: withdrawStateDescription, clearWithdrawState - handled on HomeScreen
+    freeCollateral
   } = usePerpsBalances();
   const {
-    isPriceModalVisible, setPriceModalVisible, isMarketModalVisible, setMarketModalVisible,
-    isDepositModalVisible, setDepositModalVisible, isWithdrawModalVisible, setWithdrawModalVisible,
-    isTokenSelectionModalVisible, setTokenSelectionModalVisible,
+    isMarketModalVisible, setMarketModalVisible,
+    // Removed: deposit/withdraw modal states - now handled on HomeScreen
     isOrdersModalVisible, setOrdersModalVisible, isLeverageDrawerVisible, leverageDrawerIsLong,
-    depositAmount, withdrawAmount, selectedToken, setSelectedToken,
+    // Removed: deposit/withdraw amounts and token selection - now handled on HomeScreen
     searchQuery, chartTimeframe, currentPrice, currentPriceChange,
     handlePriceChange, handlePriceChangeWithPercent, resetPriceState, handleVolumeChange, handleChartReady,
-    handleCloseDepositModal, handleCloseWithdrawModal, handleCloseOrdersModal, handleCloseLeverageDrawer, handleOpenLeverageDrawer
+    handleCloseOrdersModal, handleCloseLeverageDrawer, handleOpenLeverageDrawer
   } = usePerpsModals();
 
   const {
     orders, isLoadingOrders, orderFilter, isOrderConfirmationVisible, orderDetails, isLongOrder, isProcessingOrder,
     fetchUserOrders, handleOrderFilterChange, handleShowOrderConfirmation, handlePlaceOrder, handleCloseOrderConfirmation, setIsLongOrder
-  } = usePerpsOrders(selectedMarket, hasUserAccount, freeCollateral.toString(), currentPrice || undefined);
+  } = usePerpsOrders(selectedMarket, hasUserAccount, freeCollateral.toString(), oraclePrice || undefined);
 
   const {
     positions,
@@ -215,10 +188,53 @@ const PerpsScreen = () => {
     isManualRefreshLoading,
     fetchUserPositions,
     handleClosePosition: handleClosePositionHook,
-    pollingState,
+    isPollingActive,
     positionCount,
-    realPositionCount
+    realPositionCount,
+    isDriftServiceReady
   } = usePerpsPositions();
+
+  // ✅ NEW: Oracle price fetching function (same logic as PriceInfoModal)
+  const fetchOraclePriceFromSDK = useCallback(async () => {
+    if (!selectedMarket) {
+      if (oraclePrice !== null) {
+        setOraclePrice(null);
+        lastOraclePriceRef.current = null;
+      }
+      return;
+    }
+
+    try {
+      const driftService = unifiedDriftManager.getDriftService();
+      if (!driftService) {
+        return;
+      }
+
+      // Get market index from symbol
+      const marketIndex = getMarketIndexBySymbol(selectedMarket.ticker_id);
+      if (marketIndex === undefined) {
+        return;
+      }
+
+      // Get oracle data from SDK
+      const oracleInfo = driftService.getDriftClient().getOracleDataForPerpMarket(marketIndex);
+      if (!oracleInfo?.price) {
+        return;
+      }
+
+      // Extract oracle price from SDK
+      const newOraclePrice = oracleInfo.price.toNumber() / 1e6; // Convert from price precision
+
+      // Only update state if price has actually changed (avoid unnecessary re-renders)
+      if (lastOraclePriceRef.current === null || Math.abs(lastOraclePriceRef.current - newOraclePrice) > 0.0001) {
+        setOraclePrice(newOraclePrice);
+        lastOraclePriceRef.current = newOraclePrice;
+      }
+
+    } catch (error) {
+      console.error('❌ PerpsScreen: Error fetching oracle price from SDK:', error);
+    }
+  }, [selectedMarket, oraclePrice]);
 
   // ✅ FIXED: Wrapper function now properly passes forceRefresh parameter
   const fetchPositionsWrapper = async (forceRefresh: boolean): Promise<Position[] | undefined> => {
@@ -266,8 +282,8 @@ const PerpsScreen = () => {
   };
   const getProfitColor = (value: number): string => {
     if (isNaN(value) || value === null || value === undefined) return COLORS.greyMid;
-    if (value > 0) return '#34C759';
-    if (value < 0) return '#FF453A'; // Brighter red for better visibility
+    if (value > 0) return COLORS.neonGreen;
+    if (value < 0) return COLORS.neonRed; // Brighter red for better visibility
     return COLORS.greyMid;
   };
   const getProfitPrefix = (value: number): string => {
@@ -277,7 +293,81 @@ const PerpsScreen = () => {
     return '';
   };
 
-
+  // ✅ NEW: Handle route parameters for pre-selected market with detailed logging
+  useEffect(() => {
+    const params = route.params as any;
+    
+    console.log('🔍 PerpsScreen: Route params effect triggered:', {
+      hasParams: !!params,
+      preSelectedMarket: params?.preSelectedMarket,
+      preSelectedMarketIndex: params?.preSelectedMarketIndex,
+      marketsLoaded: !!markets,
+      marketsCount: markets?.length || 0,
+      isLoadingMarkets,
+      selectedMarket: selectedMarket?.base_currency
+    });
+    
+    // Check if we have route parameters and markets are loaded
+    if (params?.preSelectedMarket && markets && markets.length > 0 && !isLoadingMarkets) {
+      console.log('🎯 PerpsScreen: Processing market auto-selection:', {
+        preSelectedMarket: params.preSelectedMarket,
+        preSelectedMarketIndex: params.preSelectedMarketIndex,
+        currentSelectedMarket: selectedMarket?.base_currency,
+        availableMarkets: markets.map(m => m.base_currency).slice(0, 5) // Show first 5 for debugging
+      });
+      
+      // Find the market that matches the pre-selected market (try both symbol and index)
+      const targetMarket = markets.find(market => {
+        const symbolMatch = market.base_currency === params.preSelectedMarket;
+        const indexMatch = market.contract_index === params.preSelectedMarketIndex;
+        
+        console.log(`🔍 Checking market ${market.base_currency}:`, {
+          symbol: market.base_currency,
+          index: market.contract_index,
+          symbolMatch,
+          indexMatch
+        });
+        
+        return symbolMatch || indexMatch;
+      });
+      
+      if (targetMarket) {
+        console.log('✅ Found target market, auto-selecting:', {
+          targetMarket: targetMarket.base_currency,
+          targetIndex: targetMarket.contract_index,
+          currentMarket: selectedMarket?.base_currency,
+          willChange: selectedMarket?.contract_index !== targetMarket.contract_index
+        });
+        
+        // Always select the market to ensure it's properly set
+        handleSelectMarket(targetMarket, resetPriceState);
+        
+        // Clear the route params immediately to prevent re-selection
+        setTimeout(() => {
+          navigation.setParams({ 
+            preSelectedMarket: undefined, 
+            preSelectedMarketIndex: undefined 
+          } as any);
+          console.log('🧹 Cleared route params');
+        }, 100);
+      } else {
+        console.warn('❌ Could not find target market:', {
+          requestedMarket: params.preSelectedMarket,
+          requestedIndex: params.preSelectedMarketIndex,
+          availableMarkets: markets.map(m => ({ 
+            symbol: m.base_currency, 
+            index: m.contract_index 
+          })).slice(0, 10) // Show first 10 for debugging
+        });
+      }
+    } else if (params?.preSelectedMarket) {
+      console.log('⏳ PerpsScreen: Waiting for markets to load...', {
+        hasMarkets: !!markets,
+        marketsCount: markets?.length || 0,
+        isLoading: isLoadingMarkets
+      });
+    }
+  }, [route.params, markets, isLoadingMarkets, selectedMarket, handleSelectMarket, resetPriceState, navigation]);
 
   // Cleanup polling on unmount
   useEffect(() => {
@@ -293,6 +383,26 @@ const PerpsScreen = () => {
   useFocusEffect(
     useCallback(() => {
       screenEnterTime.current = Date.now();
+
+      // ✅ NEW: Check for route parameters on focus (for navigation from position cards)
+      const params = route.params as any;
+      if (params?.preSelectedMarket && markets && markets.length > 0) {
+        console.log('🎯 PerpsScreen focused with route params, auto-selecting market:', params.preSelectedMarket);
+        
+        const targetMarket = markets.find(market => 
+          market.base_currency === params.preSelectedMarket || 
+          market.contract_index === params.preSelectedMarketIndex
+        );
+        
+        if (targetMarket) {
+          handleSelectMarket(targetMarket, resetPriceState);
+          // Clear params after selection
+          navigation.setParams({ 
+            preSelectedMarket: undefined, 
+            preSelectedMarketIndex: undefined 
+          } as any);
+        }
+      }
 
       // Track screen entry
       analytics.trackPerpsScreenInteraction({
@@ -311,17 +421,122 @@ const PerpsScreen = () => {
           duration_seconds: Math.round(sessionDuration / 1000),
         });
       };
-    }, [analytics, positions.length, orders.length, balance]) // Only re-create when these dependencies change
+    }, [analytics, positions.length, orders.length, balance, route.params, markets, handleSelectMarket, resetPriceState, navigation]) // Only re-create when these dependencies change
   );
+
+  // ✅ NEW: Price info card animation effect - similar to BalanceSection
+  useEffect(() => {
+    if (isPriceInfoCardVisible && shouldShowPriceInfoCard) {
+      // Expand spacer and unfold card
+      Animated.parallel([
+        Animated.timing(priceInfoContainerHeight, {
+          toValue: 160, // Card height to fit in the visible gap
+          duration: 600,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: false,
+        }),
+        Animated.sequence([
+          Animated.delay(100),
+          Animated.parallel([
+            Animated.timing(priceInfoCardOpacity, {
+              toValue: 1,
+              duration: 500,
+              easing: Easing.out(Easing.quad),
+              useNativeDriver: true,
+            }),
+            Animated.timing(priceInfoCardScale, {
+              toValue: 1,
+              duration: 600,
+              easing: Easing.out(Easing.back(1.1)),
+              useNativeDriver: true,
+            }),
+            Animated.timing(priceInfoCardRotateX, {
+              toValue: 0,
+              duration: 600,
+              easing: Easing.out(Easing.cubic),
+              useNativeDriver: true,
+            }),
+            Animated.timing(priceInfoCardTranslateY, {
+              toValue: 0,
+              duration: 500,
+              easing: Easing.out(Easing.cubic),
+              useNativeDriver: true,
+            }),
+          ])
+        ])
+      ]).start();
+    } else if (!isPriceInfoCardVisible && shouldShowPriceInfoCard) {
+      // Fold card and collapse spacer
+      Animated.parallel([
+        Animated.timing(priceInfoCardOpacity, {
+          toValue: 0,
+          duration: 300,
+          easing: Easing.in(Easing.quad),
+          useNativeDriver: true,
+        }),
+        Animated.timing(priceInfoCardScale, {
+          toValue: 0.95,
+          duration: 400,
+          easing: Easing.in(Easing.cubic),
+          useNativeDriver: true,
+        }),
+        Animated.timing(priceInfoCardRotateX, {
+          toValue: 90,
+          duration: 400,
+          easing: Easing.in(Easing.cubic),
+          useNativeDriver: true,
+        }),
+        Animated.timing(priceInfoCardTranslateY, {
+          toValue: -10,
+          duration: 300,
+          easing: Easing.in(Easing.cubic),
+          useNativeDriver: true,
+        }),
+        Animated.timing(priceInfoContainerHeight, {
+          toValue: 0,
+          duration: 400,
+          easing: Easing.in(Easing.cubic),
+          useNativeDriver: false,
+        }),
+      ]).start(() => {
+        setShouldShowPriceInfoCard(false);
+        // Reset to initial state for next animation
+        priceInfoCardOpacity.setValue(0);
+        priceInfoCardRotateX.setValue(90);
+        priceInfoCardScale.setValue(0.95);
+        priceInfoCardTranslateY.setValue(-10);
+      });
+    }
+  }, [isPriceInfoCardVisible, shouldShowPriceInfoCard, priceInfoCardOpacity, priceInfoCardScale, priceInfoCardRotateX, priceInfoCardTranslateY, priceInfoContainerHeight]);
+
+  // ✅ NEW: Price info card entrance trigger
+  useEffect(() => {
+    if (isPriceInfoCardVisible && !shouldShowPriceInfoCard) {
+      // Card should become visible - trigger entrance animation
+      const timer = setTimeout(() => {
+        setShouldShowPriceInfoCard(true);
+      }, 100); // Small delay for smoother experience
+
+      return () => clearTimeout(timer);
+    }
+  }, [isPriceInfoCardVisible, shouldShowPriceInfoCard]);
+
+  // ✅ NEW: Oracle price polling effect (same interval as PriceInfoModal for consistency)
+  useEffect(() => {
+    // Initial fetch
+    fetchOraclePriceFromSDK();
+    
+    // Update price every 2 seconds (same as PriceInfoModal)
+    const interval = setInterval(fetchOraclePriceFromSDK, 2000);
+    return () => clearInterval(interval);
+  }, [fetchOraclePriceFromSDK]);
 
   // ✅ REMOVED: Old global variable logic - now using Redux for PnL modal
 
   // ✅ NEW: Redux-based modal close handler
   const handlePnLModalClose = () => {
-    if (walletAddress) {
-      dispatch(hidePnLModal({ walletAddress }));
-      console.log('🎯 PerpsScreen: PnL modal closed by user via Redux action');
-    }
+    dispatch(hidePnLModal());
+    console.log('🎯 PerpsScreen: PnL modal closed by user via Redux action');
 
     // ✅ Clear closing status when user manually closes the celebration modal
     setClosingPositionInfo(undefined);
@@ -427,70 +642,6 @@ const PerpsScreen = () => {
     }
   }, [selectedMarket, driftService]);
 
-  // DRY RUN: Test if minOrderSize is available in perpMarketAccount structure
-  useEffect(() => {
-    console.log('🧪 DRY RUN - Testing minOrderSize availability...');
-    console.log('🔍 Dependencies check:', {
-      hasSelectedMarket: !!selectedMarket,
-      selectedMarketId: selectedMarket?.ticker_id,
-      marketIndex: selectedMarket?.contract_index,
-      hasDriftService: !!driftService,
-      driftServiceType: typeof driftService
-    });
-
-    if (selectedMarket && driftService) {
-      try {
-        const marketIndex = selectedMarket.contract_index;
-        console.log(`🧪 DRY RUN - Getting perpMarketAccount for ${selectedMarket.ticker_id} (Index: ${marketIndex})`);
-
-        const perpMarketAccount = driftService.getPerpMarketAccount(marketIndex);
-
-        console.log(`🧪 DRY RUN - perpMarketAccount structure analysis:`, {
-          exists: !!perpMarketAccount,
-          accountType: typeof perpMarketAccount,
-          isObject: perpMarketAccount && typeof perpMarketAccount === 'object',
-          keys: perpMarketAccount ? Object.keys(perpMarketAccount).slice(0, 10) : [],
-          hasAmm: perpMarketAccount && 'amm' in perpMarketAccount,
-          ammType: perpMarketAccount?.amm ? typeof perpMarketAccount.amm : 'N/A',
-          ammKeys: perpMarketAccount?.amm ? Object.keys(perpMarketAccount.amm).slice(0, 10) : []
-        });
-
-        if (perpMarketAccount?.amm) {
-          const amm = perpMarketAccount.amm;
-          console.log(`🧪 DRY RUN - AMM structure:`, {
-            ammExists: !!amm,
-            ammType: typeof amm,
-            hasMinOrderSize: 'minOrderSize' in amm,
-            minOrderSizeType: amm.minOrderSize ? typeof amm.minOrderSize : 'undefined',
-            minOrderSizeValue: amm.minOrderSize ? amm.minOrderSize.toString() : 'N/A',
-            ammAllKeys: Object.keys(amm)
-          });
-
-          if (amm.minOrderSize) {
-            console.log(`✅ SUCCESS - minOrderSize found:`, {
-              raw: amm.minOrderSize.toString(),
-              humanReadable: amm.minOrderSize.toNumber() / 1e9,
-              type: typeof amm.minOrderSize,
-              marketSymbol: selectedMarket.base_currency
-            });
-          } else {
-            console.log(`❌ minOrderSize not found in AMM`);
-          }
-        } else {
-          console.log(`❌ AMM not found in perpMarketAccount`);
-        }
-      } catch (error) {
-        console.error(`🧪 DRY RUN ERROR:`, error);
-      }
-    } else {
-      console.log('🧪 DRY RUN - Prerequisites not met:', {
-        reason: !selectedMarket ? 'No selected market' : 'No drift service',
-        selectedMarket: !!selectedMarket,
-        driftService: !!driftService
-      });
-    }
-  }, [selectedMarket, driftService]);
-
   // Pan responder for market modal - proper initialization to prevent _tracking error
   const pan = useRef<Animated.ValueXY>();
   if (!pan.current) {
@@ -537,8 +688,8 @@ const PerpsScreen = () => {
     return filtered;
   }, [markets, searchQuery]);
 
-  // Navigation handlers
-  const handleOpenLongOrder = () => {
+  // Navigation handlers - memoized to prevent slider re-renders
+  const handleOpenLongOrder = useCallback(() => {
     console.log('🚀 handleOpenLongOrder called - opening leverage drawer for LONG');
     if (!selectedMarket || selectedMarket.contract_index === undefined || selectedMarket.contract_index === null) {
       console.warn('❌ Cannot open leverage drawer: No market selected');
@@ -546,9 +697,9 @@ const PerpsScreen = () => {
       return;
     }
     handleOpenLeverageDrawer(true);
-  };
+  }, [selectedMarket, showToast, handleOpenLeverageDrawer]);
 
-  const handleOpenShortOrder = () => {
+  const handleOpenShortOrder = useCallback(() => {
     console.log('📉 handleOpenShortOrder called - opening leverage drawer for SHORT');
     if (!selectedMarket || selectedMarket.contract_index === undefined || selectedMarket.contract_index === null) {
       console.warn('❌ Cannot open leverage drawer: No market selected');
@@ -556,22 +707,9 @@ const PerpsScreen = () => {
       return;
     }
     handleOpenLeverageDrawer(false);
-  };
+  }, [selectedMarket, showToast, handleOpenLeverageDrawer]);
 
-  const handleDeposit = () => {
-    console.log('💳 handleDeposit called - opening deposit modal');
-
-    // ✅ ANALYTICS: Track feature usage (re-render safe - only fires on button press)
-    analytics.trackPerpsScreenInteraction({
-      action: 'feature_opened',
-      feature: 'deposit_modal',
-      trigger: 'user_initiated',
-      user_has_positions: positions.length > 0,
-      portfolio_value: balance,
-    });
-
-    setDepositModalVisible(true);
-  };
+  // Removed: handleDeposit function - deposit functionality moved to HomeScreen
 
   // ✅ FIXED: Throttled price updates to prevent excessive position refreshes
   const lastPriceUpdateRef = useRef<number>(0);
@@ -756,6 +894,10 @@ const PerpsScreen = () => {
   // 🛡️ STABILITY: Zero visual flicker or re-renders during optimistic → confirmed transition
   const handlePlaceOrderFromDrawer = async (leverage: number, estimatedLiqPriceFromDrawer?: number | null): Promise<{ success: boolean; message?: string }> => {
     // Place the order directly with explicit direction to avoid race condition
+    
+    // Generate optimistic ID outside try block so it's accessible in catch block
+    const optimisticId = `opt_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+    
     try {
       console.log('🎯 handlePlaceOrderFromDrawer called with:', {
         leverage,
@@ -763,10 +905,16 @@ const PerpsScreen = () => {
         timestamp: new Date().toISOString()
       });
 
+      // ✅ VALIDATION: Ensure we have oracle price before proceeding
+      if (!oraclePrice) {
+        console.error('❌ Cannot place order: Oracle price not available');
+        return { success: false, message: 'Market price not available. Please wait a moment and try again.' };
+      }
+
       // ✅ NEW: Create optimistic position immediately for ALL orders (including opposite direction)
       const orderAmount = freeCollateral;
       const positionSize = orderAmount * leverage;
-      const price = currentPrice || 154.54;
+      const price = oraclePrice;
       const fallbackEstimatedLiq = leverageDrawerIsLong
         ? (price * (1 - 1 / leverage))
         : (price * (1 + 1 / leverage));
@@ -774,8 +922,6 @@ const PerpsScreen = () => {
         ? estimatedLiqPriceFromDrawer
         : fallbackEstimatedLiq;
       const estimatedFees = (positionSize * 0.001);
-
-      const optimisticId = `opt_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
 
       // ✅ ENHANCED: Always create optimistic position regardless of existing positions
       const baseAssetAmountValue = positionSize / price;
@@ -847,9 +993,24 @@ const PerpsScreen = () => {
         // ✅ Toast will be shown by LeverageDrawer with detailed order info
         console.log('🎯 Success toast will be handled by LeverageDrawer component');
 
+        // ✅ NEW: Refresh perp balance after successful order placement
+        try {
+          await refreshPerpBalanceOnly();
+          console.log('✅ Perp balance refreshed after order placement');
+        } catch (error) {
+          console.warn('⚠️ Failed to refresh perp balance after order placement:', error);
+        }
+
         // ✅ NEW: Use PositionPollingManager for order verification (1s polling)
-        // Note: The PositionPollingManager is already started in usePerpsOrders hook
-        console.log('✅ Order verification polling handled by PositionPollingManager');
+        // ✅ SIMPLIFIED: Refresh TPSL cache after order placed
+        if (walletAddress) {
+          const { simplePositionPoller } = require('@/shared/services/simplePositionPoller');
+          simplePositionPoller.refreshTPSLCache(walletAddress, 'order_placed');
+          
+          // ✅ CRITICAL FIX: Start 100ms polling immediately after optimistic position is added
+          console.log(`🚀 PerpsScreen: Starting 100ms polling immediately after order placed`);
+          simplePositionPoller.startPolling(walletAddress, 1); // Start with 1 position (the optimistic one)
+        }
 
         // ✅ OPTIMIZED: Navigate to positions section with immediate smooth scroll
         setTimeout(() => {
@@ -881,7 +1042,7 @@ const PerpsScreen = () => {
       if (walletAddress) {
         dispatch(confirmOptimisticPosition({
           walletAddress,
-          optimisticId: `opt_${Date.now()}`, // This might not match, but it's a safety measure
+          optimisticId, // Use the actual optimisticId that was created
           confirmedPosition: undefined
         }));
       }
@@ -971,10 +1132,11 @@ const PerpsScreen = () => {
       <PerpsHeader
         selectedMarket={selectedMarket}
         tokenAddresses={tokenAddresses}
-        currentPrice={currentPrice}
+        currentPrice={oraclePrice}
         currentPriceChange={currentPriceChange}
+        isPriceInfoModalOpen={isPriceInfoCardVisible}
         onMarketPress={() => setMarketModalVisible(true)}
-        onPricePress={() => setPriceModalVisible(true)}
+        onPricePress={() => setIsPriceInfoCardVisible(!isPriceInfoCardVisible)}
       />
 
       {/* Welcome Popup Modal */}
@@ -1085,11 +1247,8 @@ const PerpsScreen = () => {
         </View>
       </Modal>
 
-      <PriceInfoModal
-        visible={isPriceModalVisible}
-        onClose={() => setPriceModalVisible(false)}
-        selectedMarket={selectedMarket}
-      />
+      {/* Price Info Card rendered inline (relative) with animations */}
+      {/* Moved into scroll content below */}
 
       <MarketSelectModal
         visible={isMarketModalVisible}
@@ -1100,169 +1259,11 @@ const PerpsScreen = () => {
         onSelectMarket={market => handleSelectMarket(market, resetPriceState)}
       />
 
-      <DepositModal
-        visible={isDepositModalVisible}
-        onClose={handleCloseDepositModal}
-        hasUserAccount={hasUserAccount}
-        onDeposit={async (amount: string | BN, token: TokenInfo) => {
-          console.log('🎯 PerpsScreen onDeposit called with:', {
-            amount: BN.isBN(amount) ? `BN(${amount.toString()})` : amount,
-            token: token.symbol,
-          });
+      {/* Removed: DepositModal - deposit functionality moved to HomeScreen */}
 
-          // ✅ NEW: Handle both BN and string amounts
-          let numericAmount: number;
+      {/* Removed: TokenSelectionModal - token selection functionality moved to HomeScreen */}
 
-          if (BN.isBN(amount)) {
-            // For USDC: Convert BN lamports to decimal amount for handleDriftDeposit
-            numericAmount = parseFloat(lamportsToUsdc(amount));
-            console.log('✅ BN amount converted to decimal:', {
-              lamports: amount.toString(),
-              decimal: numericAmount,
-              token: token.symbol,
-            });
-          } else {
-            // For other tokens: Parse string amount
-            numericAmount = parseFloat(amount);
-            if (isNaN(numericAmount)) {
-              console.error('❌ Invalid string amount entered:', amount);
-              throw new Error('Invalid amount entered.');
-            }
-            console.log('✅ String amount validated:', numericAmount);
-          }
-
-          console.log('🔄 Calling handleDriftDeposit...');
-
-          try {
-            // Let the error bubble up to DepositModal for proper error parsing
-            const result = await handleDriftDeposit(numericAmount, token);
-            console.log('📤 handleDriftDeposit completed with result:', result);
-            console.log('🎉 PerpsScreen onDeposit returning:', result);
-            return result; // Return the actual result, not always true
-          } catch (error) {
-            console.error('❌ PerpsScreen onDeposit caught error:', error);
-            console.log('🔍 Error details in PerpsScreen:', {
-              errorType: typeof error,
-              errorConstructor: error?.constructor?.name,
-              errorMessage:
-                error instanceof Error ? error.message : String(error),
-            });
-            // Re-throw to let DepositModal handle it
-            throw error;
-          }
-        }}
-        isProcessingDeposit={isProcessingDeposit}
-        depositStateDescription={depositStateDescription}
-        clearDepositState={clearDepositState}
-        selectedToken={selectedToken}
-        onSelectToken={(token: TokenInfo) => setSelectedToken(token)}
-        onOpenTokenSelection={() => setTokenSelectionModalVisible(true)}
-        walletBalances={{
-          SOL: {
-            balance: actualSolBalance.toString(),
-            usdValue: actualSolBalance * 163,
-          },
-          USDC: {
-            balance: actualUsdcBalance,
-            usdValue: parseFloat(actualUsdcBalance) || 0,
-          },
-          SEND: {
-            balance: actualSendBalance,
-            usdValue: parseFloat(actualSendBalance) * sendPrice,
-          },
-        }}
-        tokenImages={tokenImages}
-        tokenPrices={{
-          SOL: solPrice,
-          USDC: usdcPrice,
-          SEND: sendPrice,
-        }}
-      />
-
-      <TokenSelectionModal
-        visible={isTokenSelectionModalVisible}
-        onClose={() => setTokenSelectionModalVisible(false)}
-        onSelectToken={(token: TokenInfo) => {
-          setSelectedToken(token);
-          setTokenSelectionModalVisible(false);
-        }}
-        walletBalances={{
-          SOL: {
-            balance: walletBalances.sol.toString(),
-            usdValue: walletBalances.sol * 163,
-          },
-          USDC: {
-            balance: walletBalances.usdc.toString(),
-            usdValue: walletBalances.usdc,
-          },
-          SEND: {
-            balance: actualSendBalance,
-            usdValue: parseFloat(actualSendBalance) * sendPrice,
-          },
-        }}
-        tokenImages={tokenImages}
-        title="Choose Preferred Token"
-        isWithdraw={false}
-        tokenOptions={DEPOSIT_TOKENS}
-      />
-
-      <WithdrawModal
-        visible={isWithdrawModalVisible}
-        onClose={handleCloseWithdrawModal}
-        onWithdraw={async (amountLamports: BN) => {
-          console.log(
-            '🎯 PerpsScreen onWithdraw called with precise lamports amount:',
-            amountLamports.toString(),
-          );
-
-          // Convert to decimal for display and logging
-          const decimalAmount = parseFloat(lamportsToUsdc(amountLamports));
-          console.log('📊 Equivalent USDC amount:', decimalAmount);
-
-          if (amountLamports.isZero()) {
-            console.error('❌ Invalid amount: zero lamports');
-            throw new Error('Invalid amount entered.');
-          }
-
-          console.log('✅ Amount validation passed:', {
-            lamports: amountLamports.toString(),
-            usdcDecimal: decimalAmount,
-          });
-          console.log('🔄 Calling handleWithdraw for USDC...');
-
-          try {
-            // Always pass USDC token for withdrawal
-            const usdcToken: TokenInfo = {
-              address: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
-              symbol: 'USDC',
-              name: 'USDC',
-              decimals: 6,
-              logoURI: '',
-            };
-            // ✅ NEW: Pass precise BN amount to handleWithdraw
-            const result = await handleWithdraw(amountLamports, usdcToken);
-            console.log('📤 handleWithdraw completed with result:', result);
-            console.log('🎉 PerpsScreen USDC withdrawal returning:', result);
-            return result;
-          } catch (error) {
-            console.error('❌ PerpsScreen onWithdraw caught error:', error);
-            console.log('🔍 Error details in PerpsScreen:', {
-              errorType: typeof error,
-              errorConstructor: error?.constructor?.name,
-              errorMessage:
-                error instanceof Error ? error.message : String(error),
-            });
-            // Re-throw to let WithdrawModal handle it
-            throw error;
-          }
-        }}
-        isProcessingWithdraw={isProcessingWithdraw}
-        balance={balance}
-        balanceRaw={balanceRaw} // ✅ NEW: Pass raw BN balance for precise calculations
-        // ✅ NEW: Enhanced withdrawal flow state
-        withdrawStateDescription={withdrawStateDescription}
-        clearWithdrawState={clearWithdrawState}
-      />
+      {/* Removed: WithdrawModal - withdraw functionality moved to HomeScreen */}
 
       <OrderConfirmationModal
         visible={isOrderConfirmationVisible}
@@ -1295,7 +1296,7 @@ const PerpsScreen = () => {
         orderAmount={freeCollateral}
         onPlaceOrder={handlePlaceOrderFromDrawer}
         isProcessingOrder={isProcessingOrder}
-        currentPrice={currentPrice || undefined}
+        currentPrice={oraclePrice || undefined}
         marketIndex={selectedMarket?.contract_index ?? 0}
         freeCollateral={freeCollateral}
         totalAccountBalance={balance} // Total collateral balance for liquidation calculation
@@ -1342,45 +1343,81 @@ const PerpsScreen = () => {
             )}
             scrollEventThrottle={16} // 60fps for smooth animations
           >
-            <PerpsChart
-              ref={chartRef} // ✅ NEW: Add chart ref for immediate position removal
-              selectedMarket={selectedMarket}
-              chartTimeframe={chartTimeframe}
-              onPriceChange={handlePriceChangeWithPercent}
-              onVolumeChange={handleVolumeChange}
-              onReady={handleChartReady}
-              onPositionClose={handleClosePosition} // ✅ NEW: Connect existing position close handler to chart
-            />
+            {/* Relative spacer preserves original positions while card is inline */}
+            <Animated.View style={{ height: priceInfoContainerHeight }}>
+              {shouldShowPriceInfoCard && (
+                <Animated.View
+                  style={[
+                    {
+                      position: 'absolute',
+                      top: 10, // Small offset from top of container
+                      left: 0,
+                      right: 0,
+                      zIndex: 10,
+                      transformOrigin: 'top center',
+                      backfaceVisibility: 'hidden' as const,
+                      transform: [
+                        { perspective: 1000 },
+                        { scale: priceInfoCardScale },
+                        {
+                          rotateX: priceInfoCardRotateX.interpolate({
+                            inputRange: [0, 90],
+                            outputRange: ['0deg', '90deg']
+                          })
+                        },
+                        { translateY: priceInfoCardTranslateY }
+                      ],
+                      opacity: priceInfoCardOpacity,
+                    },
+                  ]}>
+                  <PriceInfoCard selectedMarket={selectedMarket} />
+                </Animated.View>
+              )}
+            </Animated.View>
 
-            <View ref={positionsRef}>
-              <Positions
-                positions={positions}
-                isLoadingPositions={isLoadingPositions}
-                // ✅ NEW: Manual loading state for refresh icon isolation
-                isManualRefreshLoading={isManualRefreshLoading}
-                onClosePosition={handleClosePosition}
-                onEditStopLoss={handleEditStopLoss}
-                onRefresh={handleRefreshPositions}
-                onPricesUpdated={handlePricesUpdated}
-                showToast={showToast}
-                hideToast={hideToast}
-                fetchPositions={fetchPositionsWrapper}
-                refreshPerpBalance={refreshPerpBalanceOnly}
-                isWaitingForNewPosition={positions.some(
-                  pos => pos.isOptimistic && pos.orderStatus === 'placing',
-                )}
-                // ✅ REMOVED: pendingOrderInfo prop - now handled via optimistic positions in Redux
-                closingPositionInfo={closingPositionInfo}
-                onDismissClosingStatus={() => setClosingPositionInfo(undefined)}
-                onRefreshClosingStatus={handleRefreshClosingStatus}
-                // ✅ NEW: Polling state and format functions for PnL modal
-                pollingState={pollingState}
-                formatUsd={formatUsd}
-                getProfitColor={getProfitColor}
-                getProfitPrefix={getProfitPrefix}
-                // ✅ NEW: Screen focus detection to prevent cross-modal contamination
-                isScreenFocused={isFocused}
+            <View>
+              <PerpsChart
+                ref={chartRef} // ✅ NEW: Add chart ref for immediate position removal
+                selectedMarket={selectedMarket}
+                chartTimeframe={chartTimeframe}
+                onPriceChange={handlePriceChangeWithPercent}
+                onVolumeChange={handleVolumeChange}
+                onReady={handleChartReady}
+                onPositionClose={handleClosePosition} // ✅ NEW: Connect existing position close handler to chart
               />
+
+              <View ref={positionsRef}>
+                <Positions
+                  positions={positions}
+                  isLoadingPositions={isLoadingPositions}
+                  // ✅ NEW: Manual loading state for refresh icon isolation
+                  isManualRefreshLoading={isManualRefreshLoading}
+                  onClosePosition={handleClosePosition}
+                  onEditStopLoss={handleEditStopLoss}
+                  onRefresh={handleRefreshPositions}
+                  onPricesUpdated={handlePricesUpdated}
+                  showToast={showToast}
+                  hideToast={hideToast}
+                  fetchPositions={fetchPositionsWrapper}
+                  refreshPerpBalance={refreshPerpBalanceOnly}
+                  isWaitingForNewPosition={positions.some(
+                    pos => pos.isOptimistic && pos.orderStatus === 'placing',
+                  )}
+                  // ✅ REMOVED: pendingOrderInfo prop - now handled via optimistic positions in Redux
+                  closingPositionInfo={closingPositionInfo}
+                  onDismissClosingStatus={() => setClosingPositionInfo(undefined)}
+                  onRefreshClosingStatus={handleRefreshClosingStatus}
+                  // ✅ SIMPLIFIED: Polling state for PnL modal
+                  isPollingActive={isPollingActive}
+                  formatUsd={formatUsd}
+                  getProfitColor={getProfitColor}
+                  getProfitPrefix={getProfitPrefix}
+                  // ✅ NEW: Screen focus detection to prevent cross-modal contamination
+                  isScreenFocused={isFocused}
+                  // ✅ NEW: Drift service readiness to prevent loading flicker
+                  isDriftServiceReady={isDriftServiceReady}
+                />
+              </View>
             </View>
           </Animated.ScrollView>
         </KeyboardAvoidingView>
@@ -1396,6 +1433,8 @@ const PerpsScreen = () => {
         bottomOffset={0}
         animationDurationMs={250}
         isKeyboardOpen={false}
+        marketSymbol={selectedMarket?.base_currency}
+        marketTokenAddress={selectedMarket ? tokenAddresses[selectedMarket.base_currency] : undefined}
       />
 
       {/* Toast removed - now handled globally in App.tsx */}

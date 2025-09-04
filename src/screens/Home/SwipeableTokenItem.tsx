@@ -5,72 +5,58 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { PanGestureHandler, State } from 'react-native-gesture-handler';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import ImageColors from 'react-native-image-colors';
 import IsolatedTokenGraph from '@/core/shared-ui/SmallTokenGraph/IsolatedTokenGraph';
 import Icons from '@/assets/svgs';
 import COLORS from '@/assets/colors';
 import { styles } from './HomeScreen.styles';
-import { formatPrice, formatTokenAmount, formatUsdValue } from './HomeScreenUtils';
+import { formatPrice, formatUsdValue } from './HomeScreenUtils';
 import { RootStackParamList } from '@/shared/navigation/RootNavigator';
 
 type HomeScreenNavigationProp = NativeStackNavigationProp<RootStackParamList, 'HomeScreen'>;
 
+// Helper function to format price with subscript notation for small values (same as TokenDetailsSheet)
+const formatPriceWithSubscript = (price: number): string => {
+  if (price >= 0.01) {
+    return price.toLocaleString('en-US', { 
+      minimumFractionDigits: 2, 
+      maximumFractionDigits: price > 1 ? 2 : 4
+    });
+  }
+  
+  if (price > 0 && price < 0.01) {
+    const str = price.toString();
+    const match = str.match(/^0\.0*(\d+)/);
+    if (match) {
+      const decimalPart = str.split('.')[1];
+      if (!decimalPart) return price.toFixed(6);
+      const leadingZeros = decimalPart.match(/^0*/)?.[0]?.length || 0;
+      const significantDigits = match[1];
+      
+      const subscriptMap: { [key: string]: string } = {
+        '0': '₀', '1': '₁', '2': '₂', '3': '₃', '4': '₄',
+        '5': '₅', '6': '₆', '7': '₇', '8': '₈', '9': '₉'
+      };
+      
+      if (leadingZeros > 2) {
+        const subscriptZeros = leadingZeros.toString().split('').map(d => subscriptMap[d]).join('');
+        const displayDigits = significantDigits.substring(0, 4); // Show up to 4 significant digits
+        return `0.0${subscriptZeros}${displayDigits}`;
+      }
+    }
+  }
+  
+  return price.toFixed(6);
+};
+
 // PriceText component to handle subscript notation
 const PriceText: React.FC<{ price: number; style?: any; isBalance?: boolean }> = ({ price, style, isBalance = false }) => {
   // Use appropriate formatting based on whether it's a price or balance
-  const formattedPrice = isBalance ? formatUsdValue(price) : formatPrice(price);
-  const priceChars = formattedPrice.split('');
-
-  // Determine which character index should be subscript (only for prices, not balances)
-  const getSubscriptIndex = (): number => {
-    if (isBalance) return -1; // No subscript for balances
-
-    // Check if the format is "0.0{number}{digits}"
-    if (priceChars.length >= 4 &&
-      priceChars[0] === '0' &&
-      priceChars[1] === '.' &&
-      priceChars[2] === '0' &&
-      /\d/.test(priceChars[3])) {
-      // The digit at index 3 should be subscript if it's >= 3 (indicating leading zeros count)
-      const digit = parseInt(priceChars[3]);
-      if (digit >= 3) {
-        return 3;
-      }
-    }
-    return -1;
-  };
-
-  const subscriptIndex = getSubscriptIndex();
-
+  const formattedPrice = isBalance ? formatUsdValue(price) : formatPriceWithSubscript(price);
+  
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'baseline' }}>
-      {priceChars.map((char, index) => {
-        // Check if this is the subscript digit
-        if (index === subscriptIndex) {
-          return (
-            <Text
-              key={`subscript-${index}`}
-              style={[
-                style,
-                {
-                  fontSize: style?.fontSize ? style.fontSize * 0.6 : 10,
-                  lineHeight: style?.fontSize ? style.fontSize * 0.8 : 12,
-                  marginBottom: style?.fontSize ? style.fontSize * 0.2 : 2,
-                }
-              ]}
-            >
-              {char}
-            </Text>
-          );
-        } else {
-          return (
-            <Text key={`char-${index}`} style={style}>
-              {char}
-            </Text>
-          );
-        }
-      })}
-    </View>
+    <Text style={style}>
+      {formattedPrice}
+    </Text>
   );
 };
 
@@ -133,12 +119,11 @@ const TokenImageSkeleton = () => {
 interface SwipeableTokenItemProps {
   token: any;
   index: number;
-  isLast: boolean;
   onTokenPress: (token: any) => void;
 }
 
 // SwipeableTokenItem component with optimized re-render prevention
-export const SwipeableTokenItem = React.memo(({ token, index, isLast, onTokenPress }: SwipeableTokenItemProps) => {
+export const SwipeableTokenItem = React.memo(({ token, index, onTokenPress }: SwipeableTokenItemProps) => {
   const navigation = useNavigation<HomeScreenNavigationProp>();
 
   // Swipe gesture state
@@ -149,16 +134,9 @@ export const SwipeableTokenItem = React.memo(({ token, index, isLast, onTokenPre
   const [isSwipeActive, setIsSwipeActive] = useState(false);
   const [hasTriggeredVibration, setHasTriggeredVibration] = useState(false);
 
-  // Image and gradient state - initialize with loaded state for better UX
+  // Image state - initialize with loaded state for better UX
   const [imageLoaded, setImageLoaded] = useState(false);
   const [imageError, setImageError] = useState(false);
-  const [dominantColors, setDominantColors] = useState<[string, string, ...string[]]>([
-    'transparent',
-    'rgba(255, 255, 255, 0.02)',
-    'rgba(255, 255, 255, 0.04)',
-    'rgba(255, 255, 255, 0.02)',
-    'transparent'
-  ]);
 
   // Animation values for smooth skeleton to image transition
   const skeletonOpacity = useRef(new Animated.Value(1)).current;
@@ -190,62 +168,6 @@ export const SwipeableTokenItem = React.memo(({ token, index, isLast, onTokenPre
   const SWIPE_THRESHOLD = -80; // Threshold for triggering quick sell
   const ACTIVATION_THRESHOLD = -60; // Threshold for showing quick sell button
 
-  // Extract dominant colors from token image - optimized
-  const extractImageColors = useCallback(async (imageUri: string) => {
-    try {
-      console.log(`[SwipeableTokenItem] Extracting colors for ${stableTokenData.symbol}:`, imageUri);
-
-      const result = await ImageColors.getColors(imageUri, {
-        fallback: '#FFFFFF',
-        cache: true,
-        key: imageUri,
-      });
-
-      let primaryColor = '#FFFFFF';
-      let secondaryColor = '#FFFFFF';
-
-      if (Platform.OS === 'android') {
-        const androidResult = result as any;
-        primaryColor = androidResult.dominant || '#FFFFFF';
-        secondaryColor = androidResult.vibrant || androidResult.dominant || '#FFFFFF';
-      } else {
-        const iosResult = result as any;
-        primaryColor = iosResult.primary || '#FFFFFF';
-        secondaryColor = iosResult.secondary || iosResult.primary || '#FFFFFF';
-      }
-
-      console.log(`[SwipeableTokenItem] Colors for ${stableTokenData.symbol}:`, { primaryColor, secondaryColor });
-
-      // Create more subtle gradient colors centered in the card
-      const gradientColors: [string, string, ...string[]] = [
-        'transparent', // Fully transparent at edges
-        `${primaryColor}08`, // Very subtle at 3.1% opacity
-        `${primaryColor}12`, // Slightly more visible at 7% opacity in center
-        `${secondaryColor}08`, // Back to subtle at 3.1% opacity
-        'transparent' // Fade to transparent at other edge
-      ];
-
-      // Update colors
-      setDominantColors(gradientColors);
-    } catch (error) {
-      console.warn(`[SwipeableTokenItem] Failed to extract colors for ${stableTokenData.symbol}:`, error);
-      // Keep default gradient on error
-    }
-  }, [stableTokenData.symbol]);
-
-  // Extract colors when token image is available - optimized to reduce re-renders
-  useEffect(() => {
-    if (stableTokenData.logoURI && !imageError) {
-      let imageUrl = stableTokenData.logoURI;
-
-      // Ensure HTTPS for better compatibility
-      if (imageUrl.startsWith('http://')) {
-        imageUrl = imageUrl.replace('http://', 'https://');
-      }
-
-      extractImageColors(imageUrl);
-    }
-  }, [stableTokenData.logoURI, imageError, extractImageColors]); // Added extractImageColors dependency
 
   // Reset animation values when token changes - optimized
   useEffect(() => {
@@ -361,8 +283,33 @@ export const SwipeableTokenItem = React.memo(({ token, index, isLast, onTokenPre
     if (event.nativeEvent.oldState === State.ACTIVE) {
       const { translationX: tx } = event.nativeEvent;
 
-      // If swiped past threshold, navigate to swap screen
+      // If swiped past threshold, navigate to swap screen with SOL as output token
       if (tx <= SWIPE_THRESHOLD) {
+        // Determine output token: if input is SOL, use USDC; otherwise use SOL
+        const isSolToken = token.address === 'So11111111111111111111111111111111111111112' || 
+                          stableTokenData.symbol === 'SOL';
+        
+        const outputToken = isSolToken ? {
+          address: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
+          symbol: 'USDC',
+          name: 'USD Coin',
+          logoURI: 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v/logo.png',
+        } : {
+          address: 'So11111111111111111111111111111111111111112',
+          symbol: 'SOL',
+          name: 'Solana',
+          logoURI: 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/So11111111111111111111111111111111111111112/logo.png',
+        };
+
+        // Calculate max sellable amount (use full balance for non-SOL tokens, reserve fees for SOL)
+        let maxAmount = stableTokenData.balance;
+        
+        // For SOL, leave a small buffer for transaction fees
+        if (isSolToken) {
+          const feeBuffer = Math.max(0.01, stableTokenData.balance * 0.001); // At least 0.01 SOL or 0.1% of balance
+          maxAmount = Math.max(0, stableTokenData.balance - feeBuffer);
+        }
+        
         // Navigate to MainTabs → Swap to keep bottom navigation visible
         // @ts-ignore - navigate to nested tab
         navigation.navigate('MainTabs', {
@@ -373,7 +320,10 @@ export const SwipeableTokenItem = React.memo(({ token, index, isLast, onTokenPre
               symbol: stableTokenData.symbol,
               name: stableTokenData.name || stableTokenData.symbol,
               logoURI: stableTokenData.logoURI,
+              decimals: token.decimals || 9,
             },
+            outputToken,
+            inputAmount: maxAmount.toString(), // Pre-fill with max sellable amount
             shouldInitialize: true,
             showBackButton: false,
           },
@@ -491,20 +441,16 @@ export const SwipeableTokenItem = React.memo(({ token, index, isLast, onTokenPre
           ]}
         >
           <TouchableOpacity
-            style={[
-              styles.tokenItem,
-              isLast && styles.lastTokenItem
-            ]}
-            onPress={() => onTokenPress(token)}
+            style={styles.tokenItem}
+            // Disable press while swipe is active to avoid conflicting actions
+            onPress={() => {
+              if (!isSwipeActive) {
+                onTokenPress(token);
+              }
+            }}
+            disabled={isSwipeActive}
             activeOpacity={0.7}
           >
-            {/* Dynamic Gradient Background */}
-            <LinearGradient
-              colors={dominantColors}
-              start={{ x: 0, y: 0.5 }}
-              end={{ x: 1, y: 0.5 }}
-              style={styles.tokenGradientBackground}
-            />
 
             <View style={styles.tokenLeft}>
               <View style={styles.tokenIconContainer}>
@@ -571,9 +517,9 @@ export const SwipeableTokenItem = React.memo(({ token, index, isLast, onTokenPre
                   {stableTokenData.change24hPercent !== null && stableTokenData.change24hPercent !== undefined && (
                     <Text style={[
                       styles.tokenChange,
-                      { color: stableTokenData.change24hPercent >= 0 ? COLORS.brandPrimary : '#FF5252' }
+                      { color: stableTokenData.change24hPercent >= 0 ? COLORS.neonGreen : COLORS.neonRed }
                     ]}>
-                      {stableTokenData.change24hPercent >= 0 ? '+' : ''}{stableTokenData.change24hPercent.toFixed(2)}%
+                      {stableTokenData.change24hPercent >= 0 ? '▲' : '▼'} {Math.abs(stableTokenData.change24hPercent).toFixed(2)}%
                     </Text>
                   )}
                 </View>
@@ -596,14 +542,10 @@ export const SwipeableTokenItem = React.memo(({ token, index, isLast, onTokenPre
                 <PriceText price={stableTokenData.balanceInUSD || 0} style={styles.tokenValue} isBalance />
               </View>
               <Text style={styles.tokenAmount}>
-                {formatTokenAmount(stableTokenData.balance)} {stableTokenData.symbol || 'TOKEN'}
+                {typeof stableTokenData.balance === 'number' ? stableTokenData.balance.toFixed(4) : parseFloat(stableTokenData.balance || '0').toFixed(4)} 
               </Text>
             </View>
 
-            {/* Abstract Separator */}
-            {!isLast && (
-              <View style={styles.tokenSeparator} />
-            )}
           </TouchableOpacity>
         </Animated.View>
       </PanGestureHandler>
@@ -617,8 +559,7 @@ export const SwipeableTokenItem = React.memo(({ token, index, isLast, onTokenPre
     prevProps.token._stableBalance === nextProps.token._stableBalance &&
     prevProps.token.balanceInUSD === nextProps.token.balanceInUSD &&
     prevProps.token.change24hPercent === nextProps.token.change24hPercent &&
-    prevProps.index === nextProps.index &&
-    prevProps.isLast === nextProps.isLast
+    prevProps.index === nextProps.index
   );
 });
 

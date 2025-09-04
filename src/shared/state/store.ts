@@ -15,7 +15,7 @@ import {
 import authReducer from './auth/reducer';
 import transactionReducer from './transaction/reducer';
 import portfolioReducer from './portfolio/reducer';
-import notificationReducer from './notification/reducer';
+// Notification reducer removed - using CustomToast only
 import tokenDetailsReducer from './tokenDetails/reducer';
 import profileReducer from './profile/reducer';
 import transactionHistoryReducer from './transactionHistory/reducer';
@@ -24,6 +24,7 @@ import searchTokensReducer from './searchTokens/reducer';
 import perpsPositionsReducer from './perpsPositions/reducer';
 import walletCustomizationReducer from './walletCustomization/reducer';
 import driftServiceReducer from './driftService/reducer';
+import driftServicePersistentReducer from './driftServicePersistent/reducer';
 import atomicTransactionsReducer from './atomicTransactions/reducer';
 import accountCacheReducer from './accountCache/reducer';
 import watchlistReducer from './watchlist/reducer';
@@ -33,19 +34,20 @@ import quickBuyReducer from './quickBuy/reducer';
 import { transactionHistoryMiddleware } from './middleware/transactionHistoryMiddleware';
 import { driftOptimizationMiddleware } from './middleware/driftOptimizationMiddleware';
 import { accountCacheMiddleware } from './middleware/accountCacheMiddleware';
+import { driftPersistenceMiddleware } from './middleware/driftPersistenceMiddleware';
 
 const persistConfig = {
   key: 'root',
   storage: AsyncStorage,
-  whitelist: ['auth', 'transaction', 'portfolioHiddenTokens', 'walletCustomization', 'accountCache', 'watchlist', 'quickBuy'], // Only persist specific reducers
-  blacklist: ['portfolio', 'notification', 'tokenDetails', 'profile', 'transactionHistory', 'launchedTokens', 'searchTokens', 'perpsPositions', 'driftService', 'atomicTransactions'], // These will not be persisted
+  whitelist: ['auth', 'transaction', 'portfolioHiddenTokens', 'walletCustomization', 'watchlist', 'quickBuy', 'driftServicePersistent'], // Only persist specific reducers
+  blacklist: ['portfolio', 'tokenDetails', 'profile', 'transactionHistory', 'launchedTokens', 'searchTokens', 'perpsPositions', 'driftService', 'atomicTransactions', 'accountCache'], // These will not be persisted
 };
 
 const rootReducer = combineReducers({
   auth: authReducer,
   transaction: transactionReducer,
   portfolio: portfolioReducer,
-  notification: notificationReducer,
+  // notification: removed - using CustomToast only
   tokenDetails: tokenDetailsReducer,
   profile: profileReducer,
   transactionHistory: transactionHistoryReducer,
@@ -54,6 +56,7 @@ const rootReducer = combineReducers({
   perpsPositions: perpsPositionsReducer,
   walletCustomization: walletCustomizationReducer,
   driftService: driftServiceReducer,
+  driftServicePersistent: driftServicePersistentReducer,
   atomicTransactions: atomicTransactionsReducer,
   accountCache: accountCacheReducer,
   watchlist: watchlistReducer,
@@ -73,6 +76,7 @@ export const store = configureStore({
     }).concat(
       accountCacheMiddleware,
       driftOptimizationMiddleware,
+      driftPersistenceMiddleware,
       transactionHistoryMiddleware,
     ),
 });

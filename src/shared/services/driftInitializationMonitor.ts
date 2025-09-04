@@ -1,12 +1,16 @@
 import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
+import { driftServiceAutoRecovery } from '@/shared/services/driftServiceAutoRecovery';
 
 interface InitializationMetrics {
   startTime: number;
   endTime?: number;
   duration?: number;
-  status: 'not_started' | 'initializing' | 'ready' | 'failed';
+  status: 'not_started' | 'initializing' | 'ready' | 'failed' | 'recovering';
   walletAddress?: string;
   error?: string;
+  recoveryAttempts: number;
+  lastRecoveryAttempt?: number;
+  autoRecoveryEnabled: boolean;
 }
 
 class DriftInitializationMonitor {
@@ -31,9 +35,11 @@ class DriftInitializationMonitor {
       startTime: Date.now(),
       status: 'initializing',
       walletAddress: walletAddress.slice(0, 8) + '...',
+      recoveryAttempts: 0,
+      autoRecoveryEnabled: true,
     };
 
-    console.log('🔍 DriftMonitor: Started monitoring initialization for:', this.metrics.walletAddress);
+    console.log('🔍 DriftMonitor: Started monitoring initialization for:', this.metrics.walletAddress, '(with auto-recovery)');
 
     // Start periodic status checks
     this.startPeriodicChecks();
@@ -109,30 +115,56 @@ class DriftInitializationMonitor {
     if (!this.debugMode) return;
 
     const checkInterval = setInterval(() => {
-      if (!this.metrics || this.metrics.status !== 'initializing') {
+      if (!this.metrics || (this.metrics.status !== 'initializing' && this.metrics.status !== 'recovering')) {
         clearInterval(checkInterval);
         return;
       }
 
       const elapsed = Date.now() - this.metrics.startTime;
       const status = unifiedDriftManager.getStatus();
+      const recoveryMetrics = driftServiceAutoRecovery.getHealthMetrics();
 
       console.log(`⏳ DriftMonitor: ${elapsed}ms elapsed - Status:`, {
         isInitializing: status.isInitializing,
         isReady: status.isReady,
         hasRealWallet: status.hasRealWallet,
+        recoveryHealth: recoveryMetrics.overallHealth,
+        recoveryAttempts: recoveryMetrics.recoveryAttempts.length,
       });
 
       // Check if initialization completed
       if (status.isReady && !status.isInitializing) {
         this.markCompleted();
         clearInterval(checkInterval);
+        return;
       }
 
-      // Check for timeout (30 seconds)
-      if (elapsed > 30000) {
-        this.markFailed('Initialization timeout (30s)');
-        clearInterval(checkInterval);
+      // Check for recovery status updates
+      const latestRecoveryAttempts = recoveryMetrics.recoveryAttempts.length;
+      if (latestRecoveryAttempts > this.metrics.recoveryAttempts) {
+        this.metrics.recoveryAttempts = latestRecoveryAttempts;
+        this.metrics.lastRecoveryAttempt = Date.now();
+        this.metrics.status = 'recovering';
+        
+        console.log(`🔄 DriftMonitor: Auto-recovery attempt ${latestRecoveryAttempts} detected`);
+      }
+
+      // ✅ FIXED: Remove auto-recovery trigger after 30s to prevent infinite loops
+      if (elapsed > 30000 && elapsed < 35000) { // Only log once between 30-35 seconds
+        if (this.metrics.autoRecoveryEnabled && recoveryMetrics.recoveryAttempts.length > 0) {
+          console.log(`⏳ DriftMonitor: Initial timeout reached but auto-recovery is active (${recoveryMetrics.recoveryAttempts.length} attempts)`);
+        } else {
+          console.log('⏳ DriftMonitor: Initialization timeout reached - waiting for manual intervention or app restart');
+        }
+      }
+
+      // ✅ NEW: Ultimate failsafe - only give up after 5 minutes with no recovery progress
+      if (elapsed > 300000) { // 5 minutes
+        const recentRecovery = this.metrics.lastRecoveryAttempt && (Date.now() - this.metrics.lastRecoveryAttempt < 120000); // 2 minutes
+        if (!recentRecovery) {
+          this.markFailed('Ultimate timeout (5 minutes) with no recovery progress');
+          clearInterval(checkInterval);
+        }
       }
     }, 1000); // Check every second
   }
@@ -142,6 +174,33 @@ class DriftInitializationMonitor {
    */
   reset(): void {
     this.metrics = null;
+  }
+
+  /**
+   * ✅ NEW: Mark recovery attempt (called by auto-recovery system)
+   */
+  markRecoveryAttempt(): void {
+    if (!this.debugMode || !this.metrics) return;
+
+    this.metrics.recoveryAttempts++;
+    this.metrics.lastRecoveryAttempt = Date.now();
+    this.metrics.status = 'recovering';
+
+    console.log(`🔄 DriftMonitor: Recovery attempt ${this.metrics.recoveryAttempts} at ${Date.now() - this.metrics.startTime}ms`);
+  }
+
+  /**
+   * ✅ NEW: Mark recovery success
+   */
+  markRecoverySuccess(): void {
+    if (!this.debugMode || !this.metrics) return;
+
+    this.metrics.endTime = Date.now();
+    this.metrics.duration = this.metrics.endTime - this.metrics.startTime;
+    this.metrics.status = 'ready';
+
+    console.log(`✅ DriftMonitor: Recovery successful after ${this.metrics.recoveryAttempts} attempts in ${this.metrics.duration}ms`);
+    this.logPerformanceMetrics();
   }
 
   /**
@@ -184,14 +243,20 @@ class DriftInitializationMonitor {
     const metrics = this.getMetrics();
     const status = unifiedDriftManager.getStatus();
     const speedBenefit = this.checkSpeedBenefit();
+    const recoveryMetrics = driftServiceAutoRecovery.getHealthMetrics();
 
     return `
-🔍 DRIFT INITIALIZATION REPORT
-=====================================
+🔍 DRIFT INITIALIZATION & RECOVERY REPORT
+==========================================
 Wallet: ${metrics?.walletAddress || 'N/A'}
-Duration: ${metrics?.duration ? `${metrics.duration}ms` : 'N/A'}
+Duration: ${metrics?.duration ? `${metrics.duration}ms` : 'ongoing'}
 Status: ${metrics?.status || 'not_monitored'}
 Error: ${metrics?.error || 'none'}
+
+Auto-Recovery Status:
+- Recovery Attempts: ${metrics?.recoveryAttempts || 0}
+- Last Recovery: ${metrics?.lastRecoveryAttempt ? new Date(metrics.lastRecoveryAttempt).toLocaleTimeString() : 'none'}
+- Auto-Recovery Enabled: ${metrics?.autoRecoveryEnabled ? 'YES' : 'NO'}
 
 Unified Drift Manager Status:
 - Is Ready: ${status.isReady}
@@ -199,13 +264,19 @@ Unified Drift Manager Status:
 - Has Real Wallet: ${status.hasRealWallet}
 - Wallet Address: ${status.walletAddress || 'none'}
 
+Health Metrics:
+- Overall Health: ${recoveryMetrics.overallHealth}
+- Consecutive Failures: ${recoveryMetrics.consecutiveFailures}
+- Last Successful Connection: ${new Date(recoveryMetrics.lastSuccessfulConnection).toLocaleTimeString()}
+- Recovery Attempts (System): ${recoveryMetrics.recoveryAttempts.length}
+
 Speed Benefit Analysis:
 - Has Early Init: ${speedBenefit.hasEarlyInit}
 - Speed Benefit: ${speedBenefit.speedBenefit}
 - Recommendation: ${speedBenefit.recommendation}
 
 Timestamp: ${new Date().toISOString()}
-=====================================
+==========================================
     `.trim();
   }
 }

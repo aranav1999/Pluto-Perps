@@ -15,7 +15,7 @@ import { DriftService } from '@/shared/services/driftService';
 import { driftBackgroundInitializer } from '@/shared/services/driftBackgroundInitializer';
 
 export const useDrift = () => {
-  const { connected, wallet, signTransaction, signAllTransactions, signMessage, address } = useWallet();
+  const { connected, wallet, signTransaction, signAllTransactions, signMessage, address, isPrivyReady } = useWallet();
   const dispatch = useAppDispatch();
   
   // Get drift service state from Redux
@@ -35,36 +35,68 @@ export const useDrift = () => {
       driftServiceRef.current = service || null;
     } else if (!driftServiceInfo.isReady) {
       driftServiceRef.current = null;
+      // ✅ FIX: Reset notification flag when service becomes not ready (for recovery scenarios)
+      notifiedBackgroundInitRef.current = false;
     }
   }, [driftServiceInfo.isReady]);
 
-  // Notify background initializer when wallet is ready
+  // Notify background initializer when wallet is ready AND Privy is ready
   useEffect(() => {
     if (!address || !connected || !wallet || !signTransaction) {
       notifiedBackgroundInitRef.current = false;
       return;
     }
 
-    // Check if already notified
-    if (notifiedBackgroundInitRef.current) {
-      return;
-    }
+    // ✅ FIX: More resilient Privy readiness check with retry mechanism
+    const initializeDriftWhenReady = async () => {
+      // If Privy is not ready, wait a bit before retrying (for app resume scenarios)
+      if (!isPrivyReady) {
+        console.log('📊 useDrift: Waiting for Privy to be ready before initializing drift...');
+        notifiedBackgroundInitRef.current = false;
+        
+        // ✅ FIX: For app resume scenarios, wait a bit and retry
+        setTimeout(() => {
+          // Re-check Privy readiness after a short delay
+          if (isPrivyReady && address && connected && wallet && signTransaction) {
+            console.log('📊 useDrift: Privy became ready after delay, proceeding with initialization');
+            if (!notifiedBackgroundInitRef.current && 'publicKey' in wallet && wallet.publicKey) {
+              notifiedBackgroundInitRef.current = true;
+              driftBackgroundInitializer.onWalletReady(
+                address,
+                wallet,
+                signTransaction,
+                signAllTransactions,
+                signMessage
+              );
+            }
+          }
+        }, 1000); // 1 second delay for app resume scenarios
+        return;
+      }
 
-    // Check if wallet is a StandardWallet with publicKey
-    if ('publicKey' in wallet && wallet.publicKey) {
-      console.log('📊 useDrift: Notifying background initializer of wallet readiness');
-      notifiedBackgroundInitRef.current = true;
-      
-      // Notify background initializer
-      driftBackgroundInitializer.onWalletReady(
-        address,
-        wallet,
-        signTransaction,
-        signAllTransactions,
-        signMessage
-      );
-    }
-  }, [address, connected, wallet, signTransaction, signAllTransactions, signMessage]);
+      // Check if already notified
+      if (notifiedBackgroundInitRef.current) {
+        return;
+      }
+
+      // Check if wallet is a StandardWallet with publicKey
+      if ('publicKey' in wallet && wallet.publicKey) {
+        console.log('📊 useDrift: Privy ready, notifying background initializer of wallet readiness');
+        notifiedBackgroundInitRef.current = true;
+        
+        // Notify background initializer
+        driftBackgroundInitializer.onWalletReady(
+          address,
+          wallet,
+          signTransaction,
+          signAllTransactions,
+          signMessage
+        );
+      }
+    };
+
+    initializeDriftWhenReady();
+  }, [address, connected, wallet, signTransaction, signAllTransactions, signMessage, isPrivyReady]);
 
   // Cleanup when wallet disconnects
   useEffect(() => {

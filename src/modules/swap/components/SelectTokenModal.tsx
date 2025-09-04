@@ -9,6 +9,7 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { FontAwesome5, Ionicons } from '@expo/vector-icons';
+import { SvgUri } from 'react-native-svg';
 import { BaseDrawer } from '@/shared/components/drawers';
 import COLORS from '@/assets/colors';
 import TYPOGRAPHY from '@/assets/typography';
@@ -81,13 +82,6 @@ const TokenItem = memo(({
     }
   }, [item?.priceChange24h]);
 
-  const logoInitial = React.useMemo(() => {
-    try {
-      return String(item?.symbol || '?').charAt(0).toUpperCase();
-    } catch {
-      return '?';
-    }
-  }, [item?.symbol]);
 
   const isDisabled = disabledToken?.address === item.address;
 
@@ -106,15 +100,28 @@ const TokenItem = memo(({
         isDisabled && styles.tokenItemDisabled
       ]}>
         {item?.logoURI ? (
-          <Image
-            source={{ uri: item.logoURI }}
-            style={styles.tokenLogo}
-            resizeMode="contain"
-          />
+          item.logoURI.toLowerCase().endsWith('.svg') ? (
+            <SvgUri
+              uri={item.logoURI}
+              width={48}
+              height={48}
+              style={styles.tokenLogo}
+              onLoad={() => console.log(`✅ SVG ${tokenName}: ${item.logoURI}`)}
+              onError={(error) => console.log(`❌ SVG ${tokenName} FAILED:`, item.logoURI, error)}
+            />
+          ) : (
+            <Image
+              source={{ uri: item.logoURI }}
+              style={styles.tokenLogo}
+              resizeMode="contain"
+              onLoad={() => console.log(`✅ ${tokenName}: ${item.logoURI}`)}
+              onError={(error) => console.log(`❌ ${tokenName} IMAGE FAILED:`, item.logoURI, error.nativeEvent)}
+            />
+          )
         ) : (
           <View style={styles.tokenLogo}>
             <Text style={styles.tokenLogoText}>
-              {logoInitial}
+              {tokenSymbol.charAt(0).toUpperCase()}
             </Text>
           </View>
         )}

@@ -4,11 +4,11 @@ import COLORS from '@/assets/colors';
 const styles = StyleSheet.create({
   chartSection: {
     flex: 1,
-    marginTop: 118,
+    marginTop: 20,
     marginBottom: 10,
   },
   chartContainer: {
-    height: 470,
+    height: 520,
     backgroundColor: COLORS.background,
     overflow: 'hidden',
   },

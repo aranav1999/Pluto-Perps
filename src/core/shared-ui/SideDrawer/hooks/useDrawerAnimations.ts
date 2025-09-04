@@ -2,15 +2,32 @@ import { useRef, useEffect, useCallback } from 'react';
 import { Animated, Easing, Dimensions } from 'react-native';
 import { DRAWER_WIDTH } from '../SideDrawer.styles';
 
-const { height: SCREEN_HEIGHT } = Dimensions.get('window');
+const { height: SCREEN_HEIGHT, width: SCREEN_WIDTH } = Dimensions.get('window');
 const DRAWER_HEIGHT = SCREEN_HEIGHT * 0.9;
 const TOKEN_OPTIONS_HEIGHT = 310;
+
+// Native-like animation constants
+const SPRING_CONFIG = {
+  tension: 100,
+  friction: 8,
+  useNativeDriver: true,
+};
+
+const SMOOTH_SPRING_CONFIG = {
+  tension: 120,
+  friction: 10,
+  useNativeDriver: true,
+};
+
+const PARALLAX_FACTOR = 0.15; // Background content moves 15% of drawer movement
 
 export const useDrawerAnimations = () => {
   // Main drawer animations
   const slideAnim = useRef(new Animated.Value(-DRAWER_WIDTH)).current;
   const backdropAnim = useRef(new Animated.Value(0)).current;
   const scaleAnim = useRef(new Animated.Value(0.95)).current;
+  const parallaxAnim = useRef(new Animated.Value(0)).current; // For background parallax effect
+  const drawerPanX = useRef(new Animated.Value(0)).current; // For pan gesture tracking
 
   // Copy button animations
   const copyIconOpacity = useRef(new Animated.Value(1)).current;
@@ -47,70 +64,90 @@ export const useDrawerAnimations = () => {
     slideAnim.setValue(-DRAWER_WIDTH);
     backdropAnim.setValue(0);
     scaleAnim.setValue(0.95);
+    parallaxAnim.setValue(0);
+    drawerPanX.setValue(0);
 
     return () => {
       slideAnim.stopAnimation();
       backdropAnim.stopAnimation();
       scaleAnim.stopAnimation();
+      parallaxAnim.stopAnimation();
+      drawerPanX.stopAnimation();
     };
-  }, [slideAnim, backdropAnim, scaleAnim]);
+  }, [slideAnim, backdropAnim, scaleAnim, parallaxAnim, drawerPanX]);
 
   const animateDrawerOpen = useCallback(() => {
     slideAnim.stopAnimation();
     backdropAnim.stopAnimation();
     scaleAnim.stopAnimation();
+    parallaxAnim.stopAnimation();
 
     slideAnim.setValue(-DRAWER_WIDTH);
     backdropAnim.setValue(0);
     scaleAnim.setValue(0.95);
+    parallaxAnim.setValue(0);
+    drawerPanX.setValue(0);
 
     const animationTimer = setTimeout(() => {
       Animated.parallel([
         Animated.spring(slideAnim, {
           toValue: 0,
-          tension: 80,
-          friction: 9,
-          useNativeDriver: true,
+          ...SMOOTH_SPRING_CONFIG,
+          tension: 110, // Slightly higher for snappier feel
+          friction: 12, // Higher friction to prevent overshoot
         }),
         Animated.spring(scaleAnim, {
           toValue: 1,
-          tension: 80,
-          friction: 9,
-          useNativeDriver: true,
+          ...SMOOTH_SPRING_CONFIG,
+          tension: 110,
+          friction: 12,
+        }),
+        Animated.spring(parallaxAnim, {
+          toValue: DRAWER_WIDTH * PARALLAX_FACTOR,
+          ...SMOOTH_SPRING_CONFIG,
+          tension: 110,
+          friction: 12,
         }),
         Animated.timing(backdropAnim, {
           toValue: 1,
-          duration: 350,
+          duration: 320, // Slightly faster
           easing: Easing.out(Easing.cubic),
           useNativeDriver: true,
         })
       ]).start();
-    }, 16);
+    }, 8); // Reduced delay for more responsive feel
 
     return () => clearTimeout(animationTimer);
-  }, [slideAnim, backdropAnim, scaleAnim]);
+  }, [slideAnim, backdropAnim, scaleAnim, parallaxAnim, drawerPanX]);
 
   const animateDrawerClose = useCallback((onComplete?: () => void) => {
     slideAnim.stopAnimation();
     backdropAnim.stopAnimation();
     scaleAnim.stopAnimation();
+    parallaxAnim.stopAnimation();
 
     const closeAnimation = Animated.parallel([
       Animated.spring(slideAnim, {
         toValue: -DRAWER_WIDTH,
-        tension: 100,
+        ...SMOOTH_SPRING_CONFIG,
+        tension: 120, // Slightly higher for faster close
         friction: 10,
-        useNativeDriver: true,
       }),
       Animated.spring(scaleAnim, {
         toValue: 0.95,
-        tension: 100,
+        ...SMOOTH_SPRING_CONFIG,
+        tension: 120,
         friction: 10,
-        useNativeDriver: true,
+      }),
+      Animated.spring(parallaxAnim, {
+        toValue: 0,
+        ...SMOOTH_SPRING_CONFIG,
+        tension: 120,
+        friction: 10,
       }),
       Animated.timing(backdropAnim, {
         toValue: 0,
-        duration: 280,
+        duration: 250, // Slightly faster close
         easing: Easing.in(Easing.cubic),
         useNativeDriver: true,
       })
@@ -118,10 +155,11 @@ export const useDrawerAnimations = () => {
 
     closeAnimation.start((finished) => {
       if (finished && onComplete) {
-        setTimeout(onComplete, 50);
+        drawerPanX.setValue(0); // Reset pan value
+        setTimeout(onComplete, 30); // Reduced delay
       }
     });
-  }, [slideAnim, backdropAnim, scaleAnim]);
+  }, [slideAnim, backdropAnim, scaleAnim, parallaxAnim, drawerPanX]);
 
   const animateExportDrawerOpen = useCallback(() => {
     exportDrawerTranslateY.setValue(DRAWER_HEIGHT);
@@ -401,11 +439,59 @@ export const useDrawerAnimations = () => {
     });
   }, [copyIconScale, copyIconOpacity, buttonBackgroundOpacity, checkIconScale, checkIconOpacity, copyIconRotation, checkIconRotation]);
 
+  // Pan gesture handler for smooth dragging
+  const handleDrawerPanGesture = useCallback((translationX: number, velocityX: number) => {
+    const clampedTranslation = Math.max(-DRAWER_WIDTH, Math.min(0, translationX));
+    const progress = (clampedTranslation + DRAWER_WIDTH) / DRAWER_WIDTH;
+    
+    // Update all related animations smoothly
+    slideAnim.setValue(clampedTranslation);
+    backdropAnim.setValue(progress);
+    scaleAnim.setValue(0.95 + (0.05 * progress));
+    parallaxAnim.setValue(DRAWER_WIDTH * PARALLAX_FACTOR * progress);
+    
+    return { clampedTranslation, progress };
+  }, [slideAnim, backdropAnim, scaleAnim, parallaxAnim]);
+
+  // Handle pan gesture end with smooth animations
+  const handleDrawerPanEnd = useCallback((translationX: number, velocityX: number, onComplete?: () => void) => {
+    const progress = (translationX + DRAWER_WIDTH) / DRAWER_WIDTH;
+    const shouldClose = progress < 0.5 || velocityX < -500;
+
+    if (shouldClose) {
+      animateDrawerClose(onComplete);
+    } else {
+      // Snap back to open position
+      Animated.parallel([
+        Animated.spring(slideAnim, {
+          toValue: 0,
+          ...SMOOTH_SPRING_CONFIG,
+        }),
+        Animated.spring(backdropAnim, {
+          toValue: 1,
+          ...SPRING_CONFIG,
+        }),
+        Animated.spring(scaleAnim, {
+          toValue: 1,
+          ...SMOOTH_SPRING_CONFIG,
+        }),
+        Animated.spring(parallaxAnim, {
+          toValue: DRAWER_WIDTH * PARALLAX_FACTOR,
+          ...SMOOTH_SPRING_CONFIG,
+        }),
+      ]).start();
+    }
+  }, [slideAnim, backdropAnim, scaleAnim, parallaxAnim, animateDrawerClose]);
+
+
+
   return {
     // Animation values
     slideAnim,
     backdropAnim,
     scaleAnim,
+    parallaxAnim,
+    drawerPanX,
     copyIconOpacity,
     checkIconOpacity,
     checkIconScale,
@@ -438,5 +524,9 @@ export const useDrawerAnimations = () => {
     animateDeleteWarningDrawerOpen,
     animateDeleteWarningDrawerClose,
     animateCopyButton,
+    
+    // Pan gesture handlers
+    handleDrawerPanGesture,
+    handleDrawerPanEnd,
   };
 }; 

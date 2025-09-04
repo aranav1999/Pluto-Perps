@@ -5,10 +5,12 @@ import { RootState } from '@/shared/state/store';
 import { biometricAuthService } from '@/shared/services/biometricAuthService';
 import { useAppDispatch } from '@/shared/hooks/useReduxHooks';
 import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
-import { showSuccessNotification, showErrorNotification } from '@/shared/state/notification/reducer';
 import { authenticationOrchestrator } from '@/shared/services/AuthenticationOrchestrator';
+import { useToast } from '@/shared/contexts/ToastContext';
 import { privacyBlurOverlayController } from '@/shared/components/PrivacyBlurOverlay';
 import { updateManager } from '@/shared/services/updateManager';
+import { browserSessionManager } from '@/shared/services/browserSessionManager';
+import { useAppNavigation } from '@/shared/hooks/useAppNavigation';
 
 /**
  * ✅ NEW: Helper function for performing TP/SL cleanup on app resume
@@ -16,7 +18,7 @@ import { updateManager } from '@/shared/services/updateManager';
 const performTPSLCleanup = async (
   walletAddress: string,
   backgroundTimeMs: number,
-  dispatch: any
+  showToast: (message: string, isError?: boolean, isSuccess?: boolean) => void
 ) => {
   try {
     console.log('🧹 Starting app resume TP/SL cleanup...', {
@@ -31,9 +33,11 @@ const performTPSLCleanup = async (
 
     if (result.success && result.cancelledCount > 0) {
       // ✅ SUCCESS NOTIFICATION: User-friendly message
-      dispatch(showSuccessNotification({
-        message: `Cleaned up ${result.cancelledCount} orphaned TP/SL orders after app resume`
-      }));
+      showToast(
+        `Cleaned up ${result.cancelledCount} orphaned TP/SL orders after app resume`,
+        false, // isError
+        true   // isSuccess
+      );
 
       console.log('✅ App resume cleanup successful:', {
         cancelledCount: result.cancelledCount,
@@ -46,9 +50,11 @@ const performTPSLCleanup = async (
 
       // Only show error notification for critical failures (timeouts, network issues)
       if (result.error.includes('timeout') || result.error.includes('fetch failed')) {
-        dispatch(showErrorNotification({
-          message: 'Unable to verify order status after app resume'
-        }));
+        showToast(
+          'Unable to verify order status after app resume',
+          true,  // isError
+          false  // isSuccess
+        );
       }
     } else {
       // ✅ SUCCESS: No orphaned orders found
@@ -66,15 +72,28 @@ const AppStateHandler: React.FC = () => {
   const appState = useRef(AppState.currentState);
   const backgroundTime = useRef<number | null>(null);
   const cleanupTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const inactivityTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const { showToast } = useToast();
+  const dispatch = useAppDispatch();
+  const navigation = useAppNavigation();
 
   // ✅ TRACK: App lifecycle to prevent auth on cold start
   const isFirstRun = useRef(true);
+  const hasPreemptivelyNavigated = useRef(false);
 
   // ✅ LEGACY: Keep these for backward compatibility with existing code
   const [isBiometricAuthInProgress, setIsBiometricAuthInProgress] = useState(false);
   const [hasNavigatedToIntro, setHasNavigatedToIntro] = useState(false);
 
-  const dispatch = useAppDispatch();
+  // ✅ NEW: Track long inactivity periods for splash screen restart
+  // You can adjust this threshold as needed:
+  // - 10 seconds: 10 * 1000 (for testing)
+  // - 5 minutes: 5 * 60 * 1000
+  // - 15 minutes: 15 * 60 * 1000
+  // - 30 minutes: 30 * 60 * 1000 (recommended for production)
+  // - 60 minutes: 60 * 60 * 1000
+  const LONG_INACTIVITY_THRESHOLD = __DEV__ ? 10 * 1000 : 30 * 60 * 1000; // 10 seconds in dev, 30 minutes in production
+
   const isLoggedIn = useSelector((state: RootState) => state.auth.isLoggedIn);
   const walletAddress = useSelector((state: RootState) => state.auth.address);
 
@@ -89,7 +108,7 @@ const AppStateHandler: React.FC = () => {
 
     cleanupTimeoutRef.current = setTimeout(async () => {
       console.log('[AppStateHandler] Executing scheduled TP/SL cleanup');
-      await performTPSLCleanup(walletAddress, timeSinceBackground, dispatch);
+      await performTPSLCleanup(walletAddress, timeSinceBackground, showToast);
       cleanupTimeoutRef.current = null;
     }, 1000);
   }, [walletAddress, dispatch]);
@@ -102,76 +121,100 @@ const AppStateHandler: React.FC = () => {
       // App has come to the foreground
       console.log('[AppStateHandler] App coming to foreground');
 
-      // ✅ SKIP: Don't authenticate on first app launch (cold start)
-      if (isFirstRun.current) {
-        console.log('[AppStateHandler] First app launch - skipping Face ID authentication');
-        isFirstRun.current = false;
-        privacyBlurOverlayController.hide(); // Hide any overlay from preparation
+      // ✅ NEW: Clear the background inactivity timer since app is now active
+      if (inactivityTimeoutRef.current) {
+        clearTimeout(inactivityTimeoutRef.current);
+        inactivityTimeoutRef.current = null;
+        console.log('[AppStateHandler] Cleared background inactivity timer');
+      }
+
+      // ✅ SKIP: Don't authenticate on resume from background
+      if (!isFirstRun.current) {
+        console.log('[AppStateHandler] App resumed from background - skipping Face ID authentication');
+
+        // ✅ IMPROVED: Check if we already preemptively navigated to IntroScreen
+        if (hasPreemptivelyNavigated.current) {
+          console.log('[AppStateHandler] App already preemptively navigated to IntroScreen while backgrounded');
+          // Reset the flag for next background session
+          hasPreemptivelyNavigated.current = false;
+          // IntroScreen will handle hiding the privacy overlay
+          backgroundTime.current = null;
+          return;
+        }
+
+        // Simply hide the privacy overlay without authentication
+        privacyBlurOverlayController.hide();
+
+        if (isLoggedIn && walletAddress) {
+          const now = Date.now();
+          const timeSinceBackground = backgroundTime.current ? now - backgroundTime.current : 0;
+          console.log('[AppStateHandler] Background time:', timeSinceBackground, 'ms');
+
+          // ✅ FIX: Wait for drift service to be ready before cleanup operations
+          const waitForDriftServiceAndCleanup = async () => {
+            try {
+              // Wait for drift service to be properly initialized after app resume
+              let attempts = 0;
+              const maxAttempts = 10; // Wait up to 5 seconds
+
+              while (attempts < maxAttempts) {
+                if (unifiedDriftManager.isReady()) {
+                  console.log(`✅ Drift service ready after app resume (attempt ${attempts + 1})`);
+                  break;
+                }
+
+                attempts++;
+                console.log(`⏳ Waiting for drift service to be ready after app resume (attempt ${attempts}/${maxAttempts})`);
+                await new Promise(resolve => setTimeout(resolve, 500));
+              }
+
+              if (!unifiedDriftManager.isReady()) {
+                console.warn('⚠️ Drift service not ready after waiting, skipping cleanup operations');
+                return;
+              }
+
+              // ✅ ENHANCED CLEANUP: Trigger for any background period over 10 seconds
+              if (timeSinceBackground > 10000) {
+                await performTPSLCleanup(walletAddress, timeSinceBackground, showToast);
+              } else if (timeSinceBackground > 5000) {
+                // ✅ NEW: Quick health check for shorter background periods (5-10 seconds)
+                try {
+                  console.log('🔍 Quick health check after short background period');
+                  const result = await unifiedDriftManager.triggerImmediateHealthCheck();
+                  if (result.success && result.cancelledCount > 0) {
+                    showToast(
+                      `Quick cleanup: ${result.cancelledCount} orphaned orders removed`,
+                      false,
+                      true
+                    );
+                  }
+                } catch (error) {
+                  console.warn('⚠️ Quick health check failed:', error);
+                }
+              }
+            } catch (error) {
+              console.warn('⚠️ Error in drift service cleanup after app resume:', error);
+            }
+          };
+
+          // ✅ FIX: Delay cleanup operations to allow wallet reconnection
+          setTimeout(waitForDriftServiceAndCleanup, 3000); // 3 second delay
+        }
+
+        backgroundTime.current = null;
         return;
+      }
+
+      // ✅ SKIP: Face ID authentication is now handled by IntroScreen on initial launch
+      if (isFirstRun.current) {
+        console.log('[AppStateHandler] First app launch - Face ID handled by IntroScreen');
+        isFirstRun.current = false;
+        privacyBlurOverlayController.hide();
       }
 
       // ✅ RESET: Clear navigation flags when app becomes active
       setHasNavigatedToIntro(false);
       setIsBiometricAuthInProgress(false);
-
-      if (isLoggedIn && walletAddress) {
-        try {
-          const now = Date.now();
-          const timeSinceBackground = backgroundTime.current ? now - backgroundTime.current : 0;
-
-          console.log('[AppStateHandler] Background time:', timeSinceBackground, 'ms');
-
-          // ✅ NEW: If any biometric authentication is already in progress (e.g., enabling Face ID from SideDrawer),
-          // skip app-resume authentication to prevent double prompts
-          if (
-            biometricAuthService.isAuthenticationInProgress() ||
-            authenticationOrchestrator.isAuthenticationInProgress()
-          ) {
-            console.log('[AppStateHandler] Biometric/authentication already in progress - skipping app-resume auth');
-            // Do not hide the privacy overlay here; let the orchestrator manage it.
-            backgroundTime.current = null;
-            return;
-          }
-
-          // ✅ NEW: Use AuthenticationOrchestrator for coordinated auth
-          // If a recent explicit biometric prompt occurred (enable flow), suppress one resume auth
-          if (biometricAuthService.shouldSuppressNextResumeAuth()) {
-            console.log('[AppStateHandler] Suppressing this app-resume authentication (post-enable flow)');
-            biometricAuthService.consumeResumeAuthSuppression();
-            // Ensure no overlay remains from preparation and exit early
-            privacyBlurOverlayController.hide();
-            backgroundTime.current = null;
-            return;
-          }
-
-          const authResult = await authenticationOrchestrator.authenticate('app_resume');
-
-          if (authResult.success) {
-            console.log('[AppStateHandler] Authentication successful:', {
-              navigationRestored: authResult.navigationRestored,
-              biometricType: authResult.biometricType,
-            });
-
-            // ✅ SCHEDULE CLEANUP: Only for longer background periods (30+ seconds)
-            if (timeSinceBackground > 30000) {
-              // Schedule cleanup after authentication completes
-              setTimeout(async () => {
-                if (walletAddress) {
-                  await performTPSLCleanup(walletAddress, timeSinceBackground, dispatch);
-                }
-              }, 2000); // Reduced delay since auth is already complete
-            }
-          } else {
-            console.log('[AppStateHandler] Authentication failed:', authResult.error);
-            // Privacy blur remains visible on auth failure
-          }
-        } catch (error) {
-          console.error('[AppStateHandler] Error during app resume authentication:', error);
-        }
-      } else {
-        // User not logged in, just hide any privacy overlay
-        privacyBlurOverlayController.hide();
-      }
 
       backgroundTime.current = null;
     } else if (nextAppState.match(/inactive|background/)) {
@@ -181,24 +224,35 @@ const AppStateHandler: React.FC = () => {
 
       // ✅ RESET: Clear auth state flags
       setIsBiometricAuthInProgress(false);
+      hasPreemptivelyNavigated.current = false;
 
-      // ✅ IMMEDIATE: Show overlay immediately when backgrounding for security
+      // ✅ NEW: Set up background timer to preemptively navigate to IntroScreen
+      if (inactivityTimeoutRef.current) {
+        clearTimeout(inactivityTimeoutRef.current);
+      }
+
+      inactivityTimeoutRef.current = setTimeout(() => {
+        console.log('[AppStateHandler] Background inactivity threshold reached, preemptively navigating to IntroScreen');
+        
+        // Navigate to IntroScreen while app is still in background
+        navigation.reset({
+          index: 0,
+          routes: [{ name: 'IntroScreen' }],
+        });
+        
+        hasPreemptivelyNavigated.current = true;
+        console.log('[AppStateHandler] Preemptive navigation to IntroScreen completed');
+      }, LONG_INACTIVITY_THRESHOLD);
+
+      // ✅ CHECK: Don't show privacy overlay if funding/auth flow is active
       if (isLoggedIn && walletAddress) {
-        // Show overlay immediately - no delays or conditions
-        privacyBlurOverlayController.show();
-        console.log('[AppStateHandler] Privacy overlay shown immediately on background');
-
-        // Then handle state capture async (don't await to avoid delays)
-        if (
-          !biometricAuthService.isAuthenticationInProgress() &&
-          !authenticationOrchestrator.isAuthenticationInProgress()
-        ) {
-          // Async state capture without blocking overlay display
-          authenticationOrchestrator.prepareForAuthentication().catch((error) => {
-            console.error('[AppStateHandler] Error during state preparation:', error);
-          });
+        const hasFundingSession = browserSessionManager.hasActiveFundingOrAuthSession();
+        if (hasFundingSession) {
+          console.log('[AppStateHandler] Funding/auth session active, skipping privacy overlay');
         } else {
-          console.log('[AppStateHandler] Authentication in progress - skipping state capture');
+          // Show overlay immediately - no delays or conditions
+          privacyBlurOverlayController.show();
+          console.log('[AppStateHandler] Privacy blur overlay shown immediately on background');
         }
       }
     }
@@ -208,17 +262,22 @@ const AppStateHandler: React.FC = () => {
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', handleAppStateChange);
-    
+
     // Initialize update manager
     updateManager.initialize().catch(error => {
       console.error('[AppStateHandler] Failed to initialize update manager:', error);
     });
+
+    // ✅ REMOVED: Initial Face ID authentication now handled by IntroScreen
 
     return () => {
       subscription?.remove();
       // ✅ FIX: Cleanup pending timeouts on unmount
       if (cleanupTimeoutRef.current) {
         clearTimeout(cleanupTimeoutRef.current);
+      }
+      if (inactivityTimeoutRef.current) {
+        clearTimeout(inactivityTimeoutRef.current);
       }
       // Cleanup update manager
       updateManager.cleanup();

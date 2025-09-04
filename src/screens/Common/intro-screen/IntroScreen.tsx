@@ -6,11 +6,11 @@ import { useAppNavigation } from '@/shared/hooks/useAppNavigation';
 import COLORS from '@/assets/colors';
 import { useSelector } from 'react-redux';
 import { RootState } from '@/shared/state/store';
-import { getDynamicClient } from '@/modules/wallet-providers/services/walletProviders/dynamic';
 import { SERVER_URL } from '@env';
 import { biometricAuthService } from '@/shared/services/biometricAuthService';
 import { authenticationOrchestrator } from '@/shared/services/AuthenticationOrchestrator';
 import { navigationStateManager } from '@/shared/services/NavigationStateManager';
+import { privacyBlurOverlayController } from '@/shared/components/PrivacyBlurOverlay';
 
 const PlutoImage2 = require('@/assets/images/pluto-bag.png');
 const { height: screenHeight, width: screenWidth } = Dimensions.get('window');
@@ -28,17 +28,15 @@ export default function IntroScreen() {
   const opacityValue = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
-    // Start the intro animation - slowed down as requested
-    Animated.sequence([
-      // Fade in the image with moderate speed
-      Animated.timing(opacityValue, {
-        toValue: 1,
-        duration: 800, // Restored to original slower speed
-        useNativeDriver: false, // Use non-native driver for consistency
-      }),
-      // Moderate wait time
-      Animated.delay(200), // Increased from 100ms for better pacing
-    ]).start();
+    // ✅ FIX: Ensure privacy overlay is hidden when IntroScreen mounts (especially after long inactivity restart)
+    privacyBlurOverlayController.hide();
+    
+    // ✅ PERFORMANCE: Must use useNativeDriver: false because opacity is combined with height on same view
+    Animated.timing(opacityValue, {
+      toValue: 1,
+      duration: 600, // Reduced duration for faster feel
+      useNativeDriver: false, // Required because height animation is on same view
+    }).start();
 
     // Prevent back navigation on Android
     const backHandler = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -50,34 +48,56 @@ export default function IntroScreen() {
   }, []);
 
   const startTransitionToMainTabs = () => {
-    // Moderate speed animation for MainTabs - slowed down as requested
+    console.log('[IntroScreen] Starting MainTabs transition...');
+    
+    // ✅ FAILSAFE: Ensure navigation happens even if animation fails
+    const navigationTimeoutId = setTimeout(() => {
+      console.log('[IntroScreen] Animation timeout - forcing navigation to MainTabs');
+      navigation.reset({
+        index: 0,
+        routes: [{ name: 'MainTabs' }],
+      });
+    }, 900); // 900ms timeout (400ms animation + 500ms buffer)
+    
+    // ✅ PERFORMANCE: Layout animations need useNativeDriver: false for height changes
     Animated.timing(animatedValue, {
       toValue: 1,
-      duration: 600, // Moderate speed - not too fast, not too slow
-      useNativeDriver: false,
-    }).start(() => {
-      setTimeout(() => {
-        navigation.reset({
-          index: 0,
-          routes: [{ name: 'MainTabs' }],
-        });
-      }, 100); // Slightly increased delay for smoother transition
+      duration: 400, // Faster transition for better UX
+      useNativeDriver: false, // Required for height interpolation
+    }).start((finished) => {
+      clearTimeout(navigationTimeoutId); // Clear timeout since animation completed
+      console.log('[IntroScreen] Animation completed, navigating to MainTabs', { finished });
+      navigation.reset({
+        index: 0,
+        routes: [{ name: 'MainTabs' }],
+      });
     });
   };
 
   const startTransitionToLogin = () => {
-    // Moderate speed transition to LoginScreen - slowed down as requested
+    console.log('[IntroScreen] Starting login transition...');
+    
+    // ✅ FAILSAFE: Ensure navigation happens even if animation fails
+    const navigationTimeoutId = setTimeout(() => {
+      console.log('[IntroScreen] Animation timeout - forcing navigation to LoginOptions');
+      navigation.reset({
+        index: 0,
+        routes: [{ name: 'LoginOptions' }],
+      });
+    }, 800); // 800ms timeout (300ms animation + 500ms buffer)
+    
+    // ✅ PERFORMANCE: Layout animations need useNativeDriver: false for height changes
     Animated.timing(animatedValue, {
-      toValue: 0.5, // Intermediate value to prepare for LoginScreen layout
-      duration: 500, // Moderate speed - increased from 300ms
-      useNativeDriver: false,
-    }).start(() => {
-      setTimeout(() => {
-        navigation.reset({
-          index: 0,
-          routes: [{ name: 'LoginOptions' }],
-        });
-      }, 100); // Slightly increased delay for smoother transition
+      toValue: 0.5,
+      duration: 300, // Faster transition for better UX
+      useNativeDriver: false, // Required for height interpolation
+    }).start((finished) => {
+      clearTimeout(navigationTimeoutId); // Clear timeout since animation completed
+      console.log('[IntroScreen] Animation completed, navigating to LoginOptions', { finished });
+      navigation.reset({
+        index: 0,
+        routes: [{ name: 'LoginOptions' }],
+      });
     });
   };
 
@@ -162,113 +182,183 @@ export default function IntroScreen() {
   };
 
   useEffect(() => {
+    let isMounted = true; // Track if component is still mounted
+    
     const checkAuthStatus = async () => {
       console.log('[IntroScreen] Starting auth check...', { isLoggedIn, walletAddress });
 
-      // First check biometric authentication if user is logged in
-      if (isLoggedIn && walletAddress) {
-        const biometricSuccess = await handleBiometricAuth();
-        if (!biometricSuccess) {
-          // Stop here if biometric auth failed
-          return;
-        }
-        setBiometricAuthCompleted(true);
-      } else {
-        // No biometric needed for non-logged-in users
-        setBiometricAuthCompleted(true);
+      // Early exit if component unmounted
+      if (!isMounted) {
+        console.log('[IntroScreen] Component unmounted, aborting auth check');
+        return;
       }
 
-      // Determine authentication status
-      let isAuthenticated = isLoggedIn && !!walletAddress;
-      if (!isAuthenticated) {
-        try {
-          const client = getDynamicClient();
-          const authUser = client?.auth?.authenticatedUser;
-          if (authUser) {
-            isAuthenticated = true;
-          }
-        } catch (e) {
-          console.log('Dynamic client not ready, assuming not authenticated:', e);
-          isAuthenticated = false;
-        }
-      }
-
+      // Determine authentication status quickly
+      const isAuthenticated = isLoggedIn && !!walletAddress;
       let finalDestination: 'MainTabs' | 'InviteCodeScreen' | 'LoginOptions' = 'LoginOptions';
 
       if (isAuthenticated && walletAddress) {
-        // Check invite code status for authenticated users
-        try {
-          console.log('[IntroScreen] Checking invite code status for authenticated user...');
-          const SERVER_BASE_URL = SERVER_URL || 'http://localhost:8080';
-          const response = await fetch(`${SERVER_BASE_URL}/api/invite/check-usage?walletAddress=${encodeURIComponent(walletAddress)}`, {
-            method: 'GET',
-            headers: {
-              'Content-Type': 'application/json',
-            },
-          });
-
-          const data = await response.json();
-          console.log('[IntroScreen] Invite code check response:', data);
-
-          if (data.success && data.data.hasUsedInviteCode) {
-            console.log('[IntroScreen] User has used invite code, going to MainTabs');
-            finalDestination = 'MainTabs';
-          } else {
-            console.log('[IntroScreen] User needs invite code, going to InviteCodeScreen');
-            finalDestination = 'InviteCodeScreen';
+        // ✅ NEW: Check if Face ID authentication is required
+        const shouldRequireBiometric = await biometricAuthService.shouldRequireBiometric();
+        
+        if (shouldRequireBiometric && !biometricAuthCompleted) {
+          console.log('[IntroScreen] Face ID authentication required, prompting user');
+          const authSuccess = await handleBiometricAuth();
+          setBiometricAuthCompleted(authSuccess);
+          
+          if (!authSuccess) {
+            console.log('[IntroScreen] Face ID authentication failed, staying on intro screen');
+            return; // Stay on intro screen until authentication succeeds
           }
-        } catch (error) {
-          console.error('[IntroScreen] Error checking invite code:', error);
-          // If error, default to invite screen to be safe
-          finalDestination = 'InviteCodeScreen';
+        } else {
+          // Either biometric not required or already completed
+          setBiometricAuthCompleted(true);
         }
+        // ✅ PERFORMANCE: Defer heavy network requests using InteractionManager
+        const checkInviteCodeStatus = async () => {
+          try {
+            console.log('[IntroScreen] Checking invite code status for authenticated user...');
+            const SERVER_BASE_URL = SERVER_URL || 'http://localhost:8080';
+            const response = await fetch(`${SERVER_BASE_URL}/api/invite/check-usage?walletAddress=${encodeURIComponent(walletAddress)}`, {
+              method: 'GET',
+              headers: {
+                'Content-Type': 'application/json',
+              },
+            });
+
+            const data = await response.json();
+            console.log('[IntroScreen] Invite code check response:', data);
+
+            if (data.success && data.data.hasUsedInviteCode) {
+              console.log('[IntroScreen] User has used invite code, going to MainTabs');
+              return 'MainTabs';
+            } else {
+              console.log('[IntroScreen] User needs invite code, going to InviteCodeScreen');
+              return 'InviteCodeScreen';
+            }
+          } catch (error) {
+            console.error('[IntroScreen] Error checking invite code:', error);
+            // If error, default to invite screen to be safe
+            return 'InviteCodeScreen';
+          }
+        };
+
+        // ✅ PERFORMANCE: Run heavy operations after interactions complete
+        const { InteractionManager } = require('react-native');
+        InteractionManager.runAfterInteractions(async () => {
+            // Early exit if component unmounted
+            if (!isMounted) return;
+            
+            finalDestination = await checkInviteCodeStatus();
+            
+            // Early exit if component unmounted after async operation
+            if (!isMounted) return;
+            
+            setDestinationScreen(finalDestination);
+            
+            // Start transition after data is ready
+            setTimeout(() => {
+              // Early exit if component unmounted
+              if (!isMounted) return;
+              
+              if (finalDestination === 'MainTabs') {
+                startTransitionToMainTabs();
+              } else if (finalDestination === 'InviteCodeScreen') {
+                console.log('[IntroScreen] Starting InviteCodeScreen transition...');
+                
+                // ✅ FAILSAFE: Ensure navigation happens even if animation fails
+                const navigationTimeoutId = setTimeout(() => {
+                  console.log('[IntroScreen] Animation timeout - forcing navigation to InviteCodeScreen');
+                  if (!navigationStateManager.isFaceIDAuthInProgress()) {
+                    navigation.reset({
+                      index: 0,
+                      routes: [{ name: 'InviteCodeScreen' }],
+                    });
+                  }
+                }, 800); // 800ms timeout (300ms animation + 500ms buffer)
+                
+                // Simplified transition
+                Animated.timing(animatedValue, {
+                  toValue: 0.5,
+                  duration: 300,
+                  useNativeDriver: false, // Required for height interpolation
+                }).start((finished) => {
+                  clearTimeout(navigationTimeoutId); // Clear timeout since animation completed
+                  console.log('[IntroScreen] Animation completed, navigating to InviteCodeScreen', { finished });
+                  if (!navigationStateManager.isFaceIDAuthInProgress()) {
+                    navigation.reset({
+                      index: 0,
+                      routes: [{ name: 'InviteCodeScreen' }],
+                    });
+                  }
+                });
+              }
+            }, 100);
+          });
+        
+        // Return early for authenticated users to show UI immediately
+        return;
       }
 
       setDestinationScreen(finalDestination);
 
-      // Allow intro fade animation to complete
-      await new Promise(resolve => setTimeout(resolve, 800));
+      // ✅ PERFORMANCE: Reduced delay for faster perceived performance
+      await new Promise(resolve => setTimeout(resolve, 400));
 
-      // ✅ CHECK: If orchestrator is already handling authentication, skip duplicate auth
-      if (authenticationOrchestrator.isAuthenticationInProgress()) {
-        console.log('[IntroScreen] Authentication orchestrator is handling auth, waiting...');
-        // Wait for orchestrator to complete
-        const authResult = await authenticationOrchestrator.authenticate('app_start');
-        if (authResult.success && authResult.navigationRestored) {
-          console.log('[IntroScreen] Navigation restored by orchestrator, skipping standard navigation');
-          return;
-        }
-      }
-
-      // Now, start the smooth screen transition
-      if (finalDestination === 'MainTabs') {
-        console.log('[IntroScreen] Transitioning to MainTabs');
-        startTransitionToMainTabs();
-      } else if (finalDestination === 'InviteCodeScreen') {
-        console.log('[IntroScreen] Transitioning to InviteCodeScreen');
-        // Use smooth transition to InviteCodeScreen
-        Animated.timing(animatedValue, {
-          toValue: 0.5,
-          duration: 500,
-          useNativeDriver: false,
-        }).start(() => {
-          setTimeout(() => {
-            // ✅ CONDITIONAL: Only reset navigation if no Face ID auth in progress
-            if (!navigationStateManager.isFaceIDAuthInProgress()) {
-              navigation.reset({
-                index: 0,
-                routes: [{ name: 'InviteCodeScreen' }],
-              });
+      // ✅ PERFORMANCE: Defer auth orchestrator checks
+      const { InteractionManager: InteractionManager2 } = require('react-native');
+      InteractionManager2.runAfterInteractions(async () => {
+          if (authenticationOrchestrator.isAuthenticationInProgress()) {
+            console.log('[IntroScreen] Authentication orchestrator is handling auth, waiting...');
+            const authResult = await authenticationOrchestrator.authenticate('app_start');
+            if (authResult.success && authResult.navigationRestored) {
+              console.log('[IntroScreen] Navigation restored by orchestrator, skipping standard navigation');
+              return;
             }
-          }, 100);
+          }
+
+          // Start transition for non-authenticated users
+          console.log('[IntroScreen] Transitioning to LoginOptions');
+          startTransitionToLogin();
         });
-      } else {
-        console.log('[IntroScreen] Transitioning to LoginOptions');
-        startTransitionToLogin();
-      }
     };
 
-    checkAuthStatus();
+    // ✅ PERFORMANCE: Defer heavy auth checks to allow immediate UI rendering
+    const { InteractionManager: InteractionManager3 } = require('react-native');
+    
+    // ✅ ULTIMATE FAILSAFE: If auth check gets completely stuck, force navigation to login
+    const ultimateFailsafe = setTimeout(() => {
+      console.warn('[IntroScreen] ULTIMATE FAILSAFE: Auth check took too long, forcing navigation to LoginOptions');
+      try {
+        // Only navigate if navigation is ready and no other auth processes are running
+        if ((navigation as any)?.isReady?.() !== false && 
+            !authenticationOrchestrator.isAuthenticationInProgress() &&
+            !navigationStateManager.isFaceIDAuthInProgress()) {
+          // Determine appropriate fallback screen based on auth state
+          const fallbackScreen = isLoggedIn ? 'MainTabs' : 'LoginOptions';
+          navigation.reset({
+            index: 0,
+            routes: [{ name: fallbackScreen }],
+          });
+        } else {
+          console.log('[IntroScreen] Skipping failsafe navigation - auth in progress or navigation not ready');
+        }
+      } catch (error) {
+        console.error('[IntroScreen] Failsafe navigation error:', error);
+      }
+    }, 8000); // Increased timeout to 8 seconds to allow more time for auth flows
+    
+    InteractionManager3.runAfterInteractions(() => {
+      checkAuthStatus().finally(() => {
+        clearTimeout(ultimateFailsafe); // Clear failsafe if auth check completes
+      });
+    });
+    
+    // Cleanup function to prevent memory leaks and race conditions
+    return () => {
+      isMounted = false;
+      clearTimeout(ultimateFailsafe);
+    };
   }, [navigation, isLoggedIn, walletAddress]);
 
   // Animate viewport height based on destination

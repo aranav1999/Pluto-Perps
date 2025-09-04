@@ -1,6 +1,33 @@
 import { PollingState, PositionClosingState, PositionClosingInfo } from './pollingTypes';
 import { BN } from '@drift-labs/sdk';
 
+// ✅ NEW: TPSL Order types for Redux caching
+export interface TPSLOrder {
+  orderId: number;
+  marketIndex: number;
+  orderType: 'triggerMarket' | 'triggerLimit';
+  triggerPrice: number;
+  direction: 'LONG' | 'SHORT';
+  triggerCondition: 'above' | 'below';
+  reduceOnly: boolean;
+  status: 'open' | 'init' | 'pending';
+  baseAssetAmount: number;
+  createdAt?: number;
+  lastActionStatus?: string;
+  // ✅ NEW: Optimistic update support
+  isOptimistic?: boolean;
+  optimisticId?: string;
+  optimisticStatus?: 'placing' | 'confirming' | 'confirmed' | 'failed';
+  optimisticTimestamp?: number;
+}
+
+export interface TPSLOrdersState {
+  orders: TPSLOrder[];
+  loading: boolean;
+  lastFetched: number;
+  error: string | null;
+}
+
 export interface Position {
   marketIndex: number;
   market: string;
@@ -123,20 +150,28 @@ export interface PerpsPositionsState {
   // Track if user has account
   hasUserAccount: Record<string, boolean>;
   
-  // ✅ NEW: Enhanced polling support
-  // Position count tracking indexed by wallet address
-  positionCounts: Record<string, number>;
+  // ✅ NEW: TPSL Orders caching (replaces complex polling)
+  tpslOrders: Record<string, TPSLOrdersState>; // Indexed by wallet address
   
-  // Polling state tracking indexed by wallet address
-  pollingStates: Record<string, PollingState>;
+  // ✅ NEW: Optimistic TPSL updates for immediate UI feedback
+  optimisticTPSL: Record<string, {
+    marketIndex: number;
+    stopLossPrice?: number;
+    takeProfitPrice?: number;
+    optimisticId: string;
+    status: 'placing' | 'confirming' | 'confirmed' | 'failed';
+    timestamp: number;
+  }[]>; // Indexed by wallet address
   
-  // Last order timestamp indexed by wallet address (for tracking recent orders)
-  lastOrderTimestamp: Record<string, number>;
-
-  // ✅ NEW: Position Closing State Management
+  // ✅ SIMPLIFIED: Basic polling support  
+  isPollingActive: Record<string, boolean>; // Just track if polling is active
+  positionCounts: Record<string, number>; // Keep for position count tracking
+  
+  // ✅ NEW: Position Close Polling for PnL Modal
+  positionClosePolling: Record<string, PositionClosePollingState>; // Indexed by walletAddress:marketIndex
+  
+  // ✅ KEEP: Essential states
   positionClosingStates: Record<string, PositionClosingInfo>; // Indexed by walletAddress:marketIndex
-  
-  // ✅ NEW: PnL Modal State Management
   pnlModal: PnLModalState;
 }
 
@@ -175,16 +210,34 @@ export interface UpdatePositionCountPayload {
   count: number;
 }
 
-// ✅ NEW: Polling state update payload
-export interface UpdatePollingStatePayload {
-  walletAddress: string;
-  state: PollingState;
-}
+// ✅ REMOVED: Complex polling state - no longer needed with simple 100ms polling
 
 // ✅ NEW: Order tracking payload
 export interface UpdateOrderTimestampPayload {
   walletAddress: string;
   timestamp: number;
+}
+
+// ✅ NEW: TPSL Orders Redux action payloads
+export interface FetchTPSLOrdersPayload {
+  walletAddress: string;
+  forceRefresh?: boolean;
+}
+
+export interface CacheTPSLOrdersPayload {
+  walletAddress: string;
+  orders: TPSLOrder[];
+}
+
+export interface InvalidateTPSLCachePayload {
+  walletAddress: string;
+  reason: 'order_placed' | 'order_cancelled' | 'position_closed' | 'manual';
+}
+
+// ✅ SIMPLIFIED: Basic polling payloads
+export interface UpdatePollingActivePayload {
+  walletAddress: string;
+  isActive: boolean;
 }
 
 // ✅ NEW: Optimistic position closing payloads
@@ -199,4 +252,56 @@ export interface RollbackPositionClosePayload {
   marketIndex: number;
   closingOptimisticId: string;
   errorMessage?: string;
+}
+
+// ✅ NEW: Position Close Polling State
+export interface PositionClosePollingState {
+  marketIndex: number;
+  isPolling: boolean;
+  startTime: number;
+  closeInitiatedTimestamp: number; // When the close was initiated (for filtering new entries)
+  intervalId: string; // Store as string for Redux serialization
+  lastCheckedTimestamp: number;
+  maxPollingDuration: number; // Maximum time to poll before giving up
+}
+
+// ✅ NEW: Position Close Polling Payloads
+export interface StartPositionClosePollingPayload {
+  walletAddress: string;
+  marketIndex: number;
+  closeInitiatedTimestamp: number;
+}
+
+export interface StopPositionClosePollingPayload {
+  walletAddress: string;
+  marketIndex: number;
+  reason: 'found_entry' | 'timeout' | 'error' | 'manual';
+}
+
+export interface PositionClosePollingTickPayload {
+  walletAddress: string;
+  marketIndex: number;
+}
+
+// ✅ NEW: Optimistic TPSL action payloads
+export interface AddOptimisticTPSLPayload {
+  walletAddress: string;
+  marketIndex: number;
+  stopLossPrice?: number;
+  takeProfitPrice?: number;
+  optimisticId: string;
+}
+
+export interface ConfirmOptimisticTPSLPayload {
+  walletAddress: string;
+  marketIndex: number;
+  optimisticId: string;
+  success: boolean;
+  errorMessage?: string;
+}
+
+export interface UpdateOptimisticTPSLStatusPayload {
+  walletAddress: string;
+  optimisticId: string;
+  status: 'placing' | 'confirming' | 'confirmed' | 'failed';
 } 

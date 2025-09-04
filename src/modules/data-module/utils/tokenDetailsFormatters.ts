@@ -12,7 +12,40 @@ export function formatPriceChange(change?: number): string {
 export function formatDollarChange(price: number, change?: number): string {
     if (change === null || change === undefined) return 'N/A';
     const dollarChange = (price * change) / 100;
-    return `${dollarChange >= 0 ? '+' : ''}$${Math.abs(dollarChange).toFixed(8)}`;
+    const absValue = Math.abs(dollarChange);
+    
+    // For values >= 0.01, show up to 4 decimal places
+    if (absValue >= 0.01) {
+        return `${dollarChange >= 0 ? '+' : ''}$${absValue.toLocaleString('en-US', { 
+            minimumFractionDigits: 2, 
+            maximumFractionDigits: 4 
+        })}`;
+    }
+    
+    // For very small values, use subscript notation
+    if (absValue > 0 && absValue < 0.01) {
+        const str = absValue.toString();
+        const match = str.match(/^0\.0*(\d+)/);
+        if (match) {
+            const leadingZeros = str.split('.')[1].match(/^0*/)[0].length;
+            const significantDigits = match[1];
+            
+            // Get subscript numbers
+            const subscriptMap: { [key: string]: string } = {
+                '0': '₀', '1': '₁', '2': '₂', '3': '₃', '4': '₄',
+                '5': '₅', '6': '₆', '7': '₇', '8': '₈', '9': '₉'
+            };
+            
+            if (leadingZeros > 2) {
+                const subscriptZeros = leadingZeros.toString().split('').map(d => subscriptMap[d]).join('');
+                const firstTwoDigits = significantDigits.substring(0, 2);
+                return `${dollarChange >= 0 ? '+' : ''}$0.0${subscriptZeros}${firstTwoDigits}`;
+            }
+        }
+    }
+    
+    // Fallback for edge cases
+    return `${dollarChange >= 0 ? '+' : ''}$${absValue.toFixed(6)}`;
 }
 
 export function formatNumber(num?: number): string {

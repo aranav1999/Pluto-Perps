@@ -1,3 +1,4 @@
+import { createSelector } from '@reduxjs/toolkit';
 import { RootState } from '../store';
 
 // Basic selectors
@@ -33,33 +34,58 @@ export const selectWatchlistStatus = (state: RootState) => ({
 });
 
 // Combined selectors for watchlist with token data
-export const selectWatchlistWithData = (state: RootState) => {
-  const tokens = state.watchlist.tokens;
-  const tokenData = state.watchlist.tokenData;
-  
-  return tokens.map(address => tokenData[address]).filter(Boolean);
-};
+export const selectWatchlistWithData = createSelector(
+  [
+    (state: RootState) => state.watchlist.tokens,
+    (state: RootState) => state.watchlist.tokenData
+  ],
+  (tokens, tokenData) => {
+    return tokens.map(address => tokenData[address]).filter(Boolean);
+  }
+);
 
-export const selectWatchlistForSearch = (state: RootState) => {
-  const tokenData = state.watchlist.tokenData;
-  
-  return Object.values(tokenData).map(token => ({
-    address: token.address,
-    symbol: token.symbol,
-    name: token.name,
-    decimals: token.decimals,
-    logoURI: token.logoURI,
-    price: token.price,
-    priceChange24h: token.priceChange24h,
-    marketCap: token.marketCap,
-    liquidity: token.liquidity,
-  }));
-};
+// ✅ FIX: Return only tokens that are in user's watchlist AND have server data (includes WebSocket updates)
+export const selectWatchlistForSearch = createSelector(
+  [
+    (state: RootState) => state.watchlist.tokens,      // User's watchlist addresses
+    (state: RootState) => state.watchlist.tokenData   // Server-fetched token data (includes WebSocket updates)
+  ],
+  (watchlistAddresses, tokenData) => {
+    // Only return tokens that are in the user's watchlist AND have data from server
+    return watchlistAddresses
+      .map(address => tokenData[address])
+      .filter(Boolean) // Remove tokens without data
+      .map(token => ({
+        address: token.address,
+        symbol: token.symbol,
+        name: token.name,
+        decimals: token.decimals,
+        logoURI: token.logoURI || '',
+        price: token.price || 0,
+        priceChange24h: token.priceChange24h || 0,
+        marketCap: token.marketCap || 0,
+        liquidity: token.liquidity || 0,
+        // Include metadata for debugging
+        dataSource: token.dataSource,
+        isLive: token.isLive,
+        lastUpdated: token.lastUpdated,
+      }));
+  }
+);
 
-export const selectWatchlistDataStatus = (state: RootState) => ({
-  hasData: Object.keys(state.watchlist.tokenData).length > 0,
-  isDataLoading: state.watchlist.dataLoading,
-  hasDataError: !!state.watchlist.dataError,
-  dataError: state.watchlist.dataError,
-  lastDataUpdate: state.watchlist.lastDataUpdate,
-});
+// ✅ FIX: Properly memoized selector to prevent unnecessary re-renders
+export const selectWatchlistDataStatus = createSelector(
+  [
+    (state: RootState) => state.watchlist.tokenData,
+    (state: RootState) => state.watchlist.dataLoading,
+    (state: RootState) => state.watchlist.dataError,
+    (state: RootState) => state.watchlist.lastDataUpdate,
+  ],
+  (tokenData, dataLoading, dataError, lastDataUpdate) => ({
+    hasData: Object.keys(tokenData).length > 0,
+    isDataLoading: dataLoading,
+    hasDataError: !!dataError,
+    dataError: dataError,
+    lastDataUpdate: lastDataUpdate,
+  })
+);

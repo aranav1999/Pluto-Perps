@@ -1,14 +1,21 @@
 import express, { RequestHandler } from 'express';
 import * as UserController from '../controllers/userController';
+import { requireAuth, requireUserOwnership } from '../middleware/auth';
 
 const router = express.Router();
 
-// Create or update a user
+// Create or update a user - authentication will be required during the flow
 router.post('/', UserController.createOrUpdateUser as unknown as RequestHandler);
 
 // Get user orders from Drift Data API by accountId and market type
 // GET /api/users/{accountId}/order/{marketFilter}?symbol=SOL-PERP (optional)
 // marketFilter: spot, perp, or prediction
-router.get('/:accountId/order/:marketFilter', UserController.getUserOrdersByAccountId as unknown as RequestHandler);
+// Require auth and user ownership verification
+router.get(
+  '/:accountId/order/:marketFilter', 
+  requireAuth,
+  requireUserOwnership('accountId'),
+  UserController.getUserOrdersByAccountId as unknown as RequestHandler
+);
 
 export default router; 

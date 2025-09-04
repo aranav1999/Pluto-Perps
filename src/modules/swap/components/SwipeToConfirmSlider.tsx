@@ -38,6 +38,8 @@ interface SwipeToConfirmSliderProps {
     errorMsg?: string; // Error message if swap fails
     showLaunchText?: boolean; // Show text below slider for launch tokens
     launchBottomText?: string; // Custom text to show below slider for launch
+    rollingStatuses?: string[]; // Array of statuses to show in rolling animation
+    customColor?: string; // Custom color for the slider (overrides default neon green)
 }
 
 export const SwipeToConfirmSlider: React.FC<SwipeToConfirmSliderProps> = ({
@@ -52,6 +54,8 @@ export const SwipeToConfirmSlider: React.FC<SwipeToConfirmSliderProps> = ({
     errorMsg = '',
     showLaunchText = false,
     launchBottomText = 'Launching token...',
+    rollingStatuses = [],
+    customColor,
 }) => {
     const { t } = useTranslation();
     const translateX = useRef(new Animated.Value(0)).current;
@@ -70,6 +74,15 @@ export const SwipeToConfirmSlider: React.FC<SwipeToConfirmSliderProps> = ({
 
     // Track which arrows have been hit to prevent duplicate haptics
     const [hitArrows, setHitArrows] = useState<Set<number>>(new Set());
+
+    // Rolling status animation state
+    const [currentStatusIndex, setCurrentStatusIndex] = useState(0);
+    const [hasRollingStatuses, setHasRollingStatuses] = useState(false);
+    const statusTranslateY = useRef(new Animated.Value(0)).current;
+    const nextStatusTranslateY = useRef(new Animated.Value(30)).current; // Start below the container
+    const currentIndexRef = useRef(0); // Fix for stale closure issue
+    const rollingStartTimeRef = useRef<number>(0); // Track when rolling animation started
+    const rollingIntervalRef = useRef<NodeJS.Timeout | null>(null); // Store interval reference
 
     // Wave animation values
     const wave1 = useRef(new Animated.Value(0)).current;
@@ -201,6 +214,95 @@ export const SwipeToConfirmSlider: React.FC<SwipeToConfirmSliderProps> = ({
         }
     }, [loading, isCompleted, wave1, wave2, wave3]);
 
+    // Rolling status animation effect - simplified and more reliable
+    useEffect(() => {
+        // Start rolling animation when loading begins and we have multiple statuses
+        if (loading && rollingStatuses && rollingStatuses.length > 1 && !rollingIntervalRef.current) {
+            console.log('[SwipeToConfirmSlider] Starting rolling animation');
+
+            // Reset state
+            setCurrentStatusIndex(0);
+            currentIndexRef.current = 0;
+            statusTranslateY.setValue(0);
+            nextStatusTranslateY.setValue(30);
+            setHasRollingStatuses(true);
+
+            const performRollingAnimation = () => {
+                const currentIndex = currentIndexRef.current;
+                const nextIndex = (currentIndex + 1) % rollingStatuses.length;
+
+                console.log('[SwipeToConfirmSlider] Rolling animation:', {
+                    currentIndex,
+                    nextIndex,
+                    currentStatus: rollingStatuses[currentIndex],
+                    nextStatus: rollingStatuses[nextIndex],
+                    rollingStatusesLength: rollingStatuses.length
+                });
+
+                // Trigger haptic feedback on status change
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+
+                // First, set up the next status position
+                nextStatusTranslateY.setValue(30);
+
+                // Animate the rolling transition
+                Animated.parallel([
+                    // Current status rolls up and out
+                    Animated.timing(statusTranslateY, {
+                        toValue: -30,
+                        duration: 250,
+                        easing: Easing.out(Easing.cubic),
+                        useNativeDriver: true,
+                    }),
+                    // Next status rolls up from below
+                    Animated.timing(nextStatusTranslateY, {
+                        toValue: 0,
+                        duration: 250,
+                        easing: Easing.out(Easing.cubic),
+                        useNativeDriver: true,
+                    }),
+                ]).start(() => {
+                    // After animation completes, update the ref and state
+                    currentIndexRef.current = nextIndex;
+                    setCurrentStatusIndex(nextIndex);
+
+                    console.log('[SwipeToConfirmSlider] Animation completed - updated to index:', nextIndex, 'status:', rollingStatuses[nextIndex]);
+
+                    // Reset positions immediately for next animation
+                    statusTranslateY.setValue(0);
+                    nextStatusTranslateY.setValue(30);
+                });
+            };
+
+            // Start the interval
+            rollingIntervalRef.current = setInterval(performRollingAnimation, 2000);
+            console.log('[SwipeToConfirmSlider] Interval started:', rollingIntervalRef.current);
+        }
+
+        // Stop rolling animation when loading ends (with a delay to ensure at least one full cycle)
+        if (!loading && rollingIntervalRef.current) {
+            console.log('[SwipeToConfirmSlider] Scheduling stop of rolling animation');
+            setTimeout(() => {
+                if (rollingIntervalRef.current) {
+                    console.log('[SwipeToConfirmSlider] Stopping rolling animation');
+                    clearInterval(rollingIntervalRef.current);
+                    rollingIntervalRef.current = null;
+                    setHasRollingStatuses(false);
+                }
+            }, 2000); // 2 second delay to ensure at least 2 more cycles
+        }
+    }, [loading, rollingStatuses]);
+
+    // Cleanup rolling animation interval on unmount
+    useEffect(() => {
+        return () => {
+            if (rollingIntervalRef.current) {
+                clearInterval(rollingIntervalRef.current);
+                rollingIntervalRef.current = null;
+            }
+        };
+    }, []);
+
     // Arrow pulse and movement animation
     useEffect(() => {
         if (!loading && !isCompleted && !disabled) {
@@ -273,7 +375,7 @@ export const SwipeToConfirmSlider: React.FC<SwipeToConfirmSliderProps> = ({
         if (loading || isCompleted) {
             // Reset to 0 before starting
             refreshRotation.setValue(0);
-            
+
             // Start continuous smooth rotation animation
             const rotateAnimation = Animated.loop(
                 Animated.timing(refreshRotation, {
@@ -508,19 +610,30 @@ export const SwipeToConfirmSlider: React.FC<SwipeToConfirmSliderProps> = ({
     };
 
     const getThumbColor = () => {
+        const activeColor = customColor || COLORS.neonGreen;
         if (disabled) return COLORS.greyMid;
-        if (loading || isCompleted) return COLORS.neonGreen;
-        return COLORS.neonGreen;
+        if (loading || isCompleted) return activeColor;
+        return activeColor;
     };
 
     const getTrackBackground = () => {
+        const activeColor = customColor || COLORS.neonGreen;
+        let activeBgColor = COLORS.neonGreenBg; // Default to neonGreenBg
+        
+        // Use specific background colors for known custom colors
+        if (customColor === COLORS.neonRed) {
+            activeBgColor = COLORS.neonRedBg;
+        } else if (customColor && customColor !== COLORS.neonGreen) {
+            activeBgColor = `${customColor}15`; // 15 = ~8% opacity in hex for other custom colors
+        }
+        
         if (loading || isCompleted) {
-            return COLORS.neonGreen; // Neon green for loading/completed state
+            return activeColor; // Active color for loading/completed state
         }
         if (disabled) {
             return COLORS.lighterBackground; // Grey when disabled
         }
-        return COLORS.neonGreenBg; // Neon green background when enabled
+        return activeBgColor; // Active background color when enabled
     };
 
     return (
@@ -539,7 +652,7 @@ export const SwipeToConfirmSlider: React.FC<SwipeToConfirmSliderProps> = ({
                         colors={
                             (disabled && !loading && !isCompleted)
                                 ? [COLORS.greyMid, COLORS.greyDark]
-                                : [COLORS.neonGreen, COLORS.neonGreen]
+                                : [customColor || COLORS.neonGreen, customColor || COLORS.neonGreen]
                         }
                         start={{ x: 0, y: 0 }}
                         end={{ x: 1, y: 0 }}
@@ -573,26 +686,88 @@ export const SwipeToConfirmSlider: React.FC<SwipeToConfirmSliderProps> = ({
                 {/* Text or Status */}
                 {loading || isCompleted ? (
                     <View style={styles.statusContainer}>
-                        {/* Show launch-specific text for launch tokens, otherwise show swap text */}
+                        {/* Show rolling statuses if provided and loading */}
+                        {(() => {
+                            console.log('[SwipeToConfirmSlider] Render debug:', {
+                                loading,
+                                errorMsg,
+                                rollingStatusesLength: rollingStatuses?.length || 0,
+                                currentStatusIndex,
+                                hasRollingStatuses,
+                                showLaunchText,
+                                condition1: !!errorMsg,
+                                condition2: loading && rollingStatuses && rollingStatuses.length > 0,
+                                condition3: showLaunchText
+                            });
+                            return null;
+                        })()}
                         {errorMsg ? (
                             <Text style={styles.errorText} numberOfLines={1}>
                                 {errorMsg}
                             </Text>
+                        ) : loading && rollingStatuses && rollingStatuses.length > 0 ? (
+                            /* Rolling status animation */
+                            <View style={styles.rollingStatusContainer}>
+                                {/* Current status */}
+                                <Animated.View style={[
+                                    styles.rollingStatusText,
+                                    {
+                                        transform: [{ translateY: statusTranslateY }]
+                                    }
+                                ]}>
+                                    <Text style={[
+                                        styles.statusPrimaryText, 
+                                        styles.loadingText,
+                                        customColor === COLORS.neonRed && { color: COLORS.white }
+                                    ]} numberOfLines={1}>
+                                        {rollingStatuses[currentStatusIndex] || 'Getting best rate...'}
+                                    </Text>
+                                </Animated.View>
+                                {/* Next status (only show during rolling animation) */}
+                                {rollingStatuses.length > 1 && (
+                                    <Animated.View style={[
+                                        styles.rollingStatusText,
+                                        {
+                                            transform: [{ translateY: nextStatusTranslateY }]
+                                        }
+                                    ]}>
+                                        <Text style={[
+                                            styles.statusPrimaryText, 
+                                            styles.loadingText,
+                                            customColor === COLORS.neonRed && { color: COLORS.white }
+                                        ]} numberOfLines={1}>
+                                            {rollingStatuses[(currentStatusIndex + 1) % rollingStatuses.length] || 'Getting best rate...'}
+                                        </Text>
+                                    </Animated.View>
+                                )}
+                            </View>
                         ) : showLaunchText ? (
                             /* Launch token status */
-                            <Text style={[styles.statusPrimaryText, loading && styles.loadingText]} numberOfLines={1}>
+                            <Text style={[
+                                styles.statusPrimaryText, 
+                                loading && styles.loadingText,
+                                customColor === COLORS.neonRed && loading && { color: COLORS.white }
+                            ]} numberOfLines={1}>
                                 {loading ? launchBottomText : 'Launched successfully'}
                             </Text>
                         ) : (
                             /* Swap status */
-                            <Text style={[styles.statusPrimaryText, loading && styles.loadingText]} numberOfLines={1}>
+                            <Text style={[
+                                styles.statusPrimaryText, 
+                                loading && styles.loadingText,
+                                customColor === COLORS.neonRed && loading && { color: COLORS.white }
+                            ]} numberOfLines={1}>
                                 {loading ? 'Getting best rate...' : 'Sent successfully'}
                             </Text>
                         )}
                     </View>
                 ) : (
                     <Animated.View style={[styles.textContainer, { opacity: textOpacity }]}>
-                        <Text style={[styles.swipeText, disabled && styles.swipeTextDisabled]}>
+                        <Text style={[
+                            styles.swipeText, 
+                            { color: customColor || COLORS.neonGreen },
+                            disabled && styles.swipeTextDisabled
+                        ]}>
                             {text}
                         </Text>
                     </Animated.View>
@@ -761,7 +936,7 @@ const styles = StyleSheet.create({
     compactDogAnimation: {
         width: 32,
         height: 32,
-        
+
     },
     statusTextContainer: {
         flex: 1,
@@ -785,5 +960,20 @@ const styles = StyleSheet.create({
         fontSize: 12,
         fontWeight: '500',
         color: COLORS.errorRed,
+    },
+    // Rolling status animation styles
+    rollingStatusContainer: {
+        position: 'relative',
+        height: 24, // Increased height to ensure text is visible
+        width: '100%',
+        justifyContent: 'center',
+        alignItems: 'center',
+        overflow: 'hidden', // Hide text that rolls out of view
+    },
+    rollingStatusText: {
+        position: 'absolute',
+        width: '100%',
+        justifyContent: 'center',
+        alignItems: 'center',
     },
 }); 

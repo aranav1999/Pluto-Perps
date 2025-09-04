@@ -3,6 +3,7 @@ import { useAppSelector, useAppDispatch } from '@/shared/hooks/useReduxHooks';
 import { useAnalytics } from '@/shared/services/analyticsService';
 import { 
   fetchUserPositions, 
+  fetchTPSLOrders,
   closePosition, 
   setDriftServiceReady,
   initiatePositionClose,
@@ -17,7 +18,8 @@ import {
   selectHasUserAccount,
   selectPositionCount,
   selectRealPositionCount,
-  selectPollingState,
+  selectIsPollingActive,
+  selectTPSLOrders,
   selectPositionClosingState,
   selectIsPositionClosing
 } from '@/shared/state/perpsPositions/selectors';
@@ -28,7 +30,8 @@ import {
 } from '@/shared/state/perpsPositions/types';
 import { PositionClosingState } from '@/shared/state/perpsPositions/pollingTypes';
 import { RootState, store } from '@/shared/state/store';
-import { positionPollingManager } from '@/shared/services/positionPollingManager';
+import { simplePositionPoller } from '@/shared/services/simplePositionPoller';
+import { ordersPollingService } from '@/shared/services/ordersPollingService';
 
 export const usePerpsPositions = () => {
   const dispatch = useAppDispatch();
@@ -56,14 +59,19 @@ export const usePerpsPositions = () => {
     walletAddress ? selectHasUserAccount(state, walletAddress) : false
   );
   
-  // ✅ NEW: Polling state indicators
+  // ✅ SIMPLIFIED: Basic polling indicators
   const positionCount = useAppSelector((state: RootState) => 
     walletAddress ? selectPositionCount(state, walletAddress) : 0
   );
   // Calculate real position count from positions
   const realPositionCount = positions.filter(pos => !pos.isOptimistic).length;
-  const pollingState = useAppSelector((state: RootState) => 
-    walletAddress ? selectPollingState(state, walletAddress) : 'idle'
+  const isPollingActive = useAppSelector((state: RootState) => 
+    walletAddress ? selectIsPollingActive(state, walletAddress) : false
+  );
+  
+  // ✅ NEW: TPSL orders from cache
+  const tpslOrders = useAppSelector((state: RootState) => 
+    walletAddress ? selectTPSLOrders(state, walletAddress) : []
   );
 
   // ✅ SIMPLIFIED: Remove complex local state - use Redux only
@@ -75,15 +83,12 @@ export const usePerpsPositions = () => {
   // ✅ ENHANCED: Fetch positions function with improved resilience to timing issues
   const refreshUserPositions = useCallback(async (forceRefresh: boolean = false, source: 'manual' | 'polling' | 'initial' | 'background' = 'background') => {
     if (!walletAddress) {
-      console.log('⏭️ No wallet address, skipping position fetch');
       return;
     }
 
     // ✅ IMPROVED: More resilient drift service readiness check with retry logic
     if (!driftServiceReady && !forceRefresh) {
-      console.log(`⏳ Drift service not ready for ${source} fetch, attempting to wait for readiness...`);
-      
-      // ✅ NEW: Wait briefly for drift service to become ready (for timing race conditions)
+      // Wait briefly for drift service to become ready (for timing race conditions)
       let waitAttempts = 0;
       const maxWaitAttempts = source === 'initial' ? 10 : 3; // More patience for initial loads
       
@@ -96,7 +101,6 @@ export const usePerpsPositions = () => {
         const currentDriftReady = currentState.perpsPositions.isDriftServiceReady;
         
         if (currentDriftReady) {
-          console.log(`✅ Drift service became ready after ${waitAttempts * 200}ms wait`);
           break;
         }
       }
@@ -104,12 +108,11 @@ export const usePerpsPositions = () => {
       // Final check - if still not ready and not force refresh, skip
       const finalState = store.getState();
       if (!finalState.perpsPositions.isDriftServiceReady && !forceRefresh) {
-        console.log(`⏭️ Drift service still not ready after waiting, skipping ${source} fetch`);
         return;
       }
     }
 
-    console.log(`🔄 Fetching positions for wallet: ${walletAddress.substring(0, 8)}... ${forceRefresh ? '(FORCE REFRESH)' : '(cached OK)'} - Source: ${source} - Drift ready: ${driftServiceReady}`);
+    // Optimized position fetching without excessive logging
     
     const payload: FetchPositionsPayload = {
       walletAddress,
@@ -119,7 +122,6 @@ export const usePerpsPositions = () => {
     
     try {
       const result = await dispatch(fetchUserPositions(payload));
-      console.log(`✅ Positions fetched successfully for ${walletAddress.substring(0, 8)} ${forceRefresh ? '(fresh data)' : '(cached data)'} from ${source}`);
       return result;
     } catch (error) {
       console.error('❌ Error fetching positions:', error);
@@ -130,14 +132,12 @@ export const usePerpsPositions = () => {
   // ✅ NEW: Simplified position close using state machine
   const handleClosePosition = useCallback(async (marketIndex: number) => {
     if (!walletAddress) {
-      console.log('⏭️ No wallet address, cannot close position');
       return { success: false, message: 'Wallet not connected' };
     }
 
     // Find the position to close
     const targetPosition = positions.find(p => p.marketIndex === marketIndex);
     if (!targetPosition) {
-      console.log('🟡 Position not found for marketIndex:', marketIndex);
       return { success: false, message: 'Position not found' };
     }
 
@@ -167,7 +167,7 @@ export const usePerpsPositions = () => {
       }) as any);
       
       if (result.meta.requestStatus === 'fulfilled') {
-        console.log('✅ Position close API call successful');
+        console.log('✅ Position close transaction confirmed on-chain');
         
         // ✅ NEW: Update to PENDING state and start polling verification
         dispatch(updatePositionClosingState({
@@ -176,15 +176,36 @@ export const usePerpsPositions = () => {
           state: PositionClosingState.PENDING
         }));
         
-        // ✅ NEW: Start polling verification via PositionPollingManager
-        positionPollingManager.initiatePositionClose(walletAddress, marketIndex, targetPosition);
+        // ✅ ENHANCED: Invalidate TPSL cache and trigger immediate cleanup
+        simplePositionPoller.refreshTPSLCache(walletAddress, 'position_closed');
         
-        // ✅ ANALYTICS: Track successful position close initiation (re-render safe - only fires once per close)
-        analytics.trackPerpsTradeAction({
+        // ✅ ENHANCED: Multiple cleanup attempts after position close
+        // Immediate cleanup
+        setImmediate(async () => {
+          try {
+            const { unifiedDriftManager } = require('@/shared/services/unifiedDriftManager');
+            await unifiedDriftManager.triggerImmediateHealthCheck();
+          } catch (error) {
+            console.warn('⚠️ Position close immediate cleanup failed:', error);
+          }
+        });
+        
+        // ✅ FAST BACKUP: Reduced delay for quicker cleanup
+        setTimeout(async () => {
+          try {
+            const { unifiedDriftManager } = require('@/shared/services/unifiedDriftManager');
+            await unifiedDriftManager.triggerImmediateHealthCheck();
+          } catch (error) {
+            console.warn('⚠️ Position close backup cleanup failed:', error);
+          }
+        }, 200);
+        
+        // ✅ ANALYTICS: Track successful position close with enhanced volume and performance metrics
+        analytics.trackEnhancedPerpsTradeAction({
           action: 'position_closed',
           market_symbol: targetPosition.market,
           market_index: marketIndex,
-          amount_usd: targetPosition.collateral,
+          amount_usd: targetPosition.collateral, // Legacy field for backward compatibility
           leverage: targetPosition.leverage,
           direction: targetPosition.direction,
           success: true,
@@ -192,19 +213,56 @@ export const usePerpsPositions = () => {
           realized_pnl: targetPosition.pnlValue, // Current unrealized PnL - will be updated when actually closed
           realized_pnl_percentage: targetPosition.pnlPercentage,
           position_duration_hours: positionDurationHours,
+          
+          // ✅ NEW: Enhanced Volume Metrics
+          base_volume_usd: targetPosition.collateral,                              // Actual collateral that was invested
+          leveraged_volume_usd: targetPosition.notionalValue,                      // Total position size being closed
+          leverage_multiplier: targetPosition.leverage,                            // For easy filtering
+          
+          // ✅ NEW: Performance Metrics
+          position_hold_time_minutes: positionDurationHours ? positionDurationHours * 60 : undefined,
           liquidation_distance_percentage: targetPosition.liquidationRiskLevel ? 
             (targetPosition.liquidationRiskLevel === 'critical' ? 5 : 
              targetPosition.liquidationRiskLevel === 'risky' ? 15 :
              targetPosition.liquidationRiskLevel === 'moderate' ? 30 : 50) : undefined,
+          liquidation_risk_level: targetPosition.liquidationRiskLevel,
+          portfolio_percentage_risked: targetPosition.collateral > 0 ? 
+            (targetPosition.collateral / (targetPosition.collateral * 10)) * 100 : undefined, // Rough estimate
+          order_fill_time_ms: Date.now() - closeStartTime,
+          
+          // ✅ NEW: User Behavior Metrics
+          using_stop_loss: targetPosition.stopLossPrice !== null,
+          using_take_profit: targetPosition.takeProfitPrice !== null,
+          trade_automation_level: (targetPosition.stopLossPrice || targetPosition.takeProfitPrice) ? 'semi_auto' : 'manual',
         });
         
-        // Return immediate success - PnL modal will be shown after polling confirmation
+        // Return success - transaction has been confirmed on-chain
         return { 
           success: true, 
-          message: 'Position close initiated, waiting for confirmation...'
+          message: 'Position close transaction confirmed successfully!'
         };
       } else {
-        const errorMessage = result.payload || 'Failed to close position';
+        // ✅ ENHANCED: Better error handling for different failure types
+        let errorMessage = result.payload || 'Failed to close position';
+        let errorType = 'drift_service';
+        
+        // Parse specific error types for better user feedback
+        if (typeof errorMessage === 'string') {
+          if (errorMessage.includes('Transaction confirmation failed')) {
+            errorMessage = 'Transaction timed out. Please check your position status and try again if needed.';
+            errorType = 'network';
+          } else if (errorMessage.includes('insufficient')) {
+            errorMessage = 'Insufficient balance for transaction fees. Please ensure you have enough SOL for gas.';
+            errorType = 'insufficient_funds';
+          } else if (errorMessage.includes('User rejected')) {
+            errorMessage = 'Transaction cancelled by user.';
+            errorType = 'user_error';
+          } else if (errorMessage.includes('Network')) {
+            errorMessage = 'Network error. Please check your connection and try again.';
+            errorType = 'network';
+          }
+        }
+        
         console.error('❌ Error closing position:', errorMessage);
         
         // Update to FAILED state
@@ -215,18 +273,37 @@ export const usePerpsPositions = () => {
           errorMessage
         }));
         
-        // ✅ ANALYTICS: Track failed position close (re-render safe - only fires once per error)
-        analytics.trackPerpsTradeAction({
+        // ✅ ANALYTICS: Track failed position close with enhanced metrics
+        analytics.trackEnhancedPerpsTradeAction({
           action: 'position_closed',
           market_symbol: targetPosition.market,
           market_index: marketIndex,
-          amount_usd: targetPosition.collateral,
+          amount_usd: targetPosition.collateral, // Legacy field for backward compatibility
           leverage: targetPosition.leverage,
           direction: targetPosition.direction,
           success: false,
           execution_time_ms: Date.now() - closeStartTime,
-          error_type: 'drift_service',
+          error_type: errorType as any,
           error_message: errorMessage,
+          
+          // ✅ NEW: Enhanced Volume Metrics
+          base_volume_usd: targetPosition.collateral,              // Actual collateral attempted to close
+          leveraged_volume_usd: targetPosition.notionalValue,      // Total position size attempted to close
+          leverage_multiplier: targetPosition.leverage,            // For easy filtering
+          
+          // ✅ NEW: Performance Metrics
+          position_hold_time_minutes: positionDurationHours ? positionDurationHours * 60 : undefined,
+          liquidation_distance_percentage: targetPosition.liquidationRiskLevel ? 
+            (targetPosition.liquidationRiskLevel === 'critical' ? 5 : 
+             targetPosition.liquidationRiskLevel === 'risky' ? 15 :
+             targetPosition.liquidationRiskLevel === 'moderate' ? 30 : 50) : undefined,
+          liquidation_risk_level: targetPosition.liquidationRiskLevel,
+          order_fill_time_ms: Date.now() - closeStartTime,
+          
+          // ✅ NEW: User Behavior Metrics  
+          using_stop_loss: targetPosition.stopLossPrice !== null,
+          using_take_profit: targetPosition.takeProfitPrice !== null,
+          trade_automation_level: (targetPosition.stopLossPrice || targetPosition.takeProfitPrice) ? 'semi_auto' : 'manual',
         });
         
         return { success: false, message: errorMessage };
@@ -243,18 +320,37 @@ export const usePerpsPositions = () => {
         errorMessage
       }));
       
-      // ✅ ANALYTICS: Track error during position close (re-render safe - only fires once per error)
-      analytics.trackPerpsTradeAction({
+      // ✅ ANALYTICS: Track error during position close with enhanced metrics
+      analytics.trackEnhancedPerpsTradeAction({
         action: 'position_closed',
         market_symbol: targetPosition.market,
         market_index: marketIndex,
-        amount_usd: targetPosition.collateral,
+        amount_usd: targetPosition.collateral, // Legacy field for backward compatibility
         leverage: targetPosition.leverage,
         direction: targetPosition.direction,
         success: false,
         execution_time_ms: Date.now() - closeStartTime,
         error_type: error instanceof Error && error.message.toLowerCase().includes('network') ? 'network' : 'other',
         error_message: errorMessage,
+        
+        // ✅ NEW: Enhanced Volume Metrics
+        base_volume_usd: targetPosition.collateral,              // Actual collateral attempted to close
+        leveraged_volume_usd: targetPosition.notionalValue,      // Total position size attempted to close
+        leverage_multiplier: targetPosition.leverage,            // For easy filtering
+        
+        // ✅ NEW: Performance Metrics
+        position_hold_time_minutes: positionDurationHours ? positionDurationHours * 60 : undefined,
+        liquidation_distance_percentage: targetPosition.liquidationRiskLevel ? 
+          (targetPosition.liquidationRiskLevel === 'critical' ? 5 : 
+           targetPosition.liquidationRiskLevel === 'risky' ? 15 :
+           targetPosition.liquidationRiskLevel === 'moderate' ? 30 : 50) : undefined,
+        liquidation_risk_level: targetPosition.liquidationRiskLevel,
+        order_fill_time_ms: Date.now() - closeStartTime,
+        
+        // ✅ NEW: User Behavior Metrics
+        using_stop_loss: targetPosition.stopLossPrice !== null,
+        using_take_profit: targetPosition.takeProfitPrice !== null,
+        trade_automation_level: (targetPosition.stopLossPrice || targetPosition.takeProfitPrice) ? 'semi_auto' : 'manual',
       });
       
       return { success: false, message: errorMessage };
@@ -303,25 +399,64 @@ export const usePerpsPositions = () => {
 
   // ✅ NEW: Auto-initialization effect for consistent behavior across all entry points
   useEffect(() => {
-    if (walletAddress && !hasAttemptedInitialFetch) {
-      console.log(`🚀 usePerpsPositions: Auto-initializing positions for ${walletAddress.substring(0, 8)}...`);
+    if (walletAddress && !hasAttemptedInitialFetch && driftServiceReady) {
       setHasAttemptedInitialFetch(true);
       
       // Attempt initial fetch with 'initial' source for better waiting logic
-      refreshUserPositions(false, 'initial').catch((error) => {
+      refreshUserPositions(true, 'initial').then(() => {
+        // ✅ CRITICAL FIX: Ensure polling starts after positions are fetched
+        const currentState = store.getState();
+        const currentPositions = currentState.perpsPositions.positions[walletAddress] || [];
+        const realCount = currentPositions.filter(p => !p.isOptimistic).length;
+        
+        if (realCount > 0) {
+          simplePositionPoller.startPolling(walletAddress, realCount);
+        }
+      }).catch((error) => {
         console.warn('⚠️ Initial positions fetch failed:', error);
         // Don't throw - let component continue functioning
       });
     }
-  }, [walletAddress, hasAttemptedInitialFetch, refreshUserPositions]);
+  }, [walletAddress, hasAttemptedInitialFetch, driftServiceReady, refreshUserPositions]);
 
   // ✅ RESET: Reset initial fetch flag when wallet changes
   useEffect(() => {
     setHasAttemptedInitialFetch(false);
   }, [walletAddress]);
 
-  // ✅ REMOVED: Complex optimistic position cleanup - handled by Redux
-  // ✅ REMOVED: Manual polling cleanup - handled by PositionPollingManager
+  // ✅ FIXED: Manage simple 100ms polling based on ANY position count (including optimistic)
+  useEffect(() => {
+    if (!walletAddress || !driftServiceReady) {
+      return;
+    }
+    
+    const totalPositionCount = positions.length; // Include optimistic positions
+    
+    if (totalPositionCount > 0) {
+      // Start 100ms polling when ANY positions exist (real or optimistic)
+      if (!isPollingActive) {
+        simplePositionPoller.startPolling(walletAddress, totalPositionCount);
+        
+        // ✅ FIXED: Event-driven TPSL fetch only when starting with positions
+        // This ensures we have TPSL data when the app starts with existing positions
+        ordersPollingService.fetchTPSLOrders(walletAddress, 'startup', false); // Use cache if available
+      }
+    } else {
+      // Stop polling when no positions at all
+      if (isPollingActive) {
+        simplePositionPoller.stopPolling(walletAddress);
+      }
+    }
+  }, [walletAddress, positions.length, realPositionCount, isPollingActive, driftServiceReady, dispatch]);
+
+  // ✅ CLEANUP: Stop polling when component unmounts
+  useEffect(() => {
+    return () => {
+      if (walletAddress) {
+        simplePositionPoller.stopPolling(walletAddress);
+      }
+    };
+  }, [walletAddress]);
 
   return {
     // Positions data
@@ -332,10 +467,16 @@ export const usePerpsPositions = () => {
     positionsError,
     hasPerpUserAccount,
     
-    // ✅ NEW: Polling-related state
+    // ✅ NEW: Drift service state
+    isDriftServiceReady: driftServiceReady,
+    
+    // ✅ SIMPLIFIED: Polling-related state
     positionCount,
     realPositionCount,
-    pollingState,
+    isPollingActive,
+    
+    // ✅ NEW: TPSL orders from cache
+    tpslOrders,
     
     // Position actions state  
     closingPositions,

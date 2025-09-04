@@ -316,6 +316,274 @@ export async function generateInviteCodes(req: Request, res: Response) {
 }
 
 /**
+ * Get all invite codes with their status (admin endpoint)
+ * GET /api/invite/codes?page=1&limit=50&status=all|used|unused
+ */
+export async function getAllInviteCodes(req: Request, res: Response) {
+  try {
+    const page = parseInt(req.query.page as string) || 1;
+    const limit = Math.min(parseInt(req.query.limit as string) || 50, 100); // Max 100 per page
+    const status = req.query.status as string || 'all';
+    const search = req.query.search as string;
+
+    console.log(`[InviteCodeController] Fetching invite codes - Page: ${page}, Limit: ${limit}, Status: ${status}`);
+
+    // Build query conditions
+    let query = supabase.from('invite_codes').select('*');
+
+    // Filter by status
+    if (status === 'used') {
+      query = query.eq('is_used', true);
+    } else if (status === 'unused') {
+      query = query.eq('is_used', false);
+    }
+
+    // Search by code if provided
+    if (search) {
+      query = query.ilike('code', `%${search.toUpperCase()}%`);
+    }
+
+    // Add pagination
+    const offset = (page - 1) * limit;
+    query = query.order('created_at', { ascending: false }).range(offset, offset + limit - 1);
+
+    const { data: codes, error: fetchError } = await query;
+
+    if (fetchError) {
+      console.error('Error fetching invite codes:', fetchError);
+      return res.status(500).json({
+        success: false,
+        error: 'Failed to fetch invite codes'
+      });
+    }
+
+    // Get total count for pagination
+    let countQuery = supabase.from('invite_codes').select('*', { count: 'exact', head: true });
+    
+    if (status === 'used') {
+      countQuery = countQuery.eq('is_used', true);
+    } else if (status === 'unused') {
+      countQuery = countQuery.eq('is_used', false);
+    }
+
+    if (search) {
+      countQuery = countQuery.ilike('code', `%${search.toUpperCase()}%`);
+    }
+
+    const { count, error: countError } = await countQuery;
+
+    if (countError) {
+      console.error('Error counting invite codes:', countError);
+      return res.status(500).json({
+        success: false,
+        error: 'Failed to count invite codes'
+      });
+    }
+
+    const totalPages = Math.ceil((count || 0) / limit);
+
+    res.status(200).json({
+      success: true,
+      data: {
+        codes,
+        pagination: {
+          page,
+          limit,
+          total: count || 0,
+          totalPages,
+          hasNext: page < totalPages,
+          hasPrev: page > 1
+        },
+        filters: {
+          status,
+          search: search || null
+        }
+      }
+    });
+
+  } catch (error: any) {
+    console.error('Error in getAllInviteCodes:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Internal server error while fetching invite codes'
+    });
+  }
+}
+
+/**
+ * Get or generate all 5 invite codes for user
+ * GET /api/invite/get-user-codes
+ * Returns all 5 codes assigned to user (generates missing ones)
+ */
+export async function getUserCodes(req: Request, res: Response) {
+  try {
+    const walletAddress = (req as any).user?.walletAddress;
+
+    if (!walletAddress) {
+      return res.status(401).json({
+        success: false,
+        error: 'Authentication required'
+      });
+    }
+
+    console.log(`[InviteCodeController] Getting all codes for user: ${walletAddress.substring(0, 8)}...`);
+
+    // Get existing codes for this user
+    const { data: existingCodes, error: fetchError } = await supabase
+      .from('invite_codes')
+      .select('code, is_used, used_by, used_at, created_at')
+      .eq('referred_by', walletAddress)
+      .order('created_at', { ascending: true });
+
+    if (fetchError) {
+      console.error('Error fetching existing codes:', fetchError);
+      return res.status(500).json({
+        success: false,
+        error: 'Database error occurred while fetching codes.'
+      });
+    }
+
+    const existingCount = existingCodes?.length || 0;
+    const codesNeeded = 5 - existingCount;
+
+    // If user needs more codes, assign them from the pool
+    if (codesNeeded > 0) {
+      console.log(`[InviteCodeController] User needs ${codesNeeded} more codes`);
+
+      // Get available codes from pool
+      const { data: availableCodes, error: availableError } = await supabase
+        .from('invite_codes')
+        .select('id, code, created_at')
+        .is('referred_by', null)
+        .eq('is_used', false)
+        .limit(codesNeeded);
+
+      if (availableError) {
+        console.error('Error fetching available codes:', availableError);
+        return res.status(500).json({
+          success: false,
+          error: 'Database error occurred while fetching available codes.'
+        });
+      }
+
+      if (!availableCodes || availableCodes.length < codesNeeded) {
+        return res.status(500).json({
+          success: false,
+          error: 'Not enough available invite codes. Please contact support.'
+        });
+      }
+
+      // Assign the codes to this user
+      const codeIds = availableCodes.map(code => code.id);
+      const { data: updatedCodes, error: updateError } = await supabase
+        .from('invite_codes')
+        .update({ referred_by: walletAddress })
+        .in('id', codeIds)
+        .select('code, is_used, used_by, used_at, created_at');
+
+      if (updateError) {
+        console.error('Error assigning codes to user:', updateError);
+        return res.status(500).json({
+          success: false,
+          error: 'Failed to assign invite codes. Please try again.'
+        });
+      }
+
+      console.log(`[InviteCodeController] Successfully assigned ${updatedCodes?.length} new codes to user`);
+    }
+
+    // Get all user codes (existing + newly assigned)
+    const { data: allUserCodes, error: finalFetchError } = await supabase
+      .from('invite_codes')
+      .select('code, is_used, used_by, used_at, created_at')
+      .eq('referred_by', walletAddress)
+      .order('created_at', { ascending: true });
+
+    if (finalFetchError) {
+      console.error('Error fetching final codes:', finalFetchError);
+      return res.status(500).json({
+        success: false,
+        error: 'Database error occurred while fetching final codes.'
+      });
+    }
+
+    res.status(200).json({
+      success: true,
+      data: {
+        codes: allUserCodes || [],
+        totalCodes: allUserCodes?.length || 0,
+        usedCodes: allUserCodes?.filter(code => code.is_used).length || 0,
+        availableCodes: allUserCodes?.filter(code => !code.is_used).length || 0
+      }
+    });
+
+  } catch (error: any) {
+    console.error('Error in getUserCodes:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Internal server error while getting invite codes'
+    });
+  }
+}
+
+/**
+ * Get user's invite code statistics
+ * GET /api/invite/user-stats
+ */
+export async function getUserInviteStats(req: Request, res: Response) {
+  try {
+    const walletAddress = (req as any).user?.walletAddress;
+
+    if (!walletAddress) {
+      return res.status(401).json({
+        success: false,
+        error: 'Authentication required'
+      });
+    }
+
+    console.log(`[InviteCodeController] Fetching stats for user: ${walletAddress.substring(0, 8)}...`);
+
+    // Get all codes generated by this user
+    const { data: userCodes, error: fetchError } = await supabase
+      .from('invite_codes')
+      .select('code, is_used, used_by, used_at, created_at')
+      .eq('referred_by', walletAddress)
+      .order('created_at', { ascending: false });
+
+    if (fetchError) {
+      console.error('Error fetching user codes:', fetchError);
+      return res.status(500).json({
+        success: false,
+        error: 'Database error occurred while fetching stats.'
+      });
+    }
+
+    const totalGenerated = userCodes?.length || 0;
+    const usedCodes = userCodes?.filter(code => code.is_used) || [];
+    const unusedCodes = userCodes?.filter(code => !code.is_used) || [];
+
+    res.status(200).json({
+      success: true,
+      data: {
+        totalGenerated,
+        successfulReferrals: usedCodes.length,
+        unusedCodes: unusedCodes.length,
+        limit: 5,
+        canGenerateMore: totalGenerated < 5,
+        codes: userCodes
+      }
+    });
+
+  } catch (error: any) {
+    console.error('Error in getUserInviteStats:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Internal server error while fetching user stats'
+    });
+  }
+}
+
+/**
  * Check if a wallet has used an invite code OR exists in users table (for client-side validation)
  * GET /api/invite/check-usage?walletAddress=xxx
  */

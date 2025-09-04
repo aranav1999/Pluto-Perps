@@ -281,13 +281,11 @@ export function handleTransactionCompletion(
   txType?: TransactionType
 ): void {
   if (isSuccess === true) {
-    TransactionService.showSuccess(signature, txType);
+    console.log(`[handleTransactionCompletion] Transaction successful: ${signature}`);
   } else if (isSuccess === false) {
     console.error(`[handleTransactionCompletion] Explicit failure for ${signature}`);
   } else {
     // Inconclusive (null) - Treat as likely success for better UX
     console.log(`[handleTransactionCompletion] Verification inconclusive for ${signature}, assuming success for UX.`);
-    // Show success toast optimistically
-    TransactionService.showSuccess(signature, txType);
   }
 } 

@@ -40,6 +40,9 @@ import CheckCircle from './check.svg';
 import Lightning from './lightening.svg';
 import Graph from './graph.svg';
 import GiftIcon from './gift.svg'
+import manage from './manage.svg'
+import arrow_holdings from './arrow_holdings.svg'
+import IButton from './i_button.svg'
 
 import EditIcon from './EditIcon';
 import GalleryIcon from './GalleryIcon';
@@ -96,6 +99,14 @@ import StarFilled from './star-filled.svg';
 import Trending from './trending.svg';
 import EstFees from './est_fees.svg';
 import MinOrder from './min_order.svg';
+import SendAI from './sendAI.svg';
+import new_send from './send_new.svg';
+import ExportIcon from './export.svg';
+import ClosePerpIcon from './close_perp.svg';
+import DeleteAccountIcon from './delete_account.svg';
+import WarningTriangle from './Warning-triangle.svg';
+import ShareBox from './Share-box.svg';
+import CheckedBox from './Checked-box.svg';
 
 export default {
   Google,
@@ -195,4 +206,15 @@ export default {
   Trending,
   EstFees,
   MinOrder,
+  SendAI,
+  manage,
+  new_send,
+  arrow_holdings,
+  IButton,
+  ExportIcon,
+  ClosePerpIcon,
+  DeleteAccountIcon,
+  WarningTriangle,
+  ShareBox,
+  CheckedBox
 };

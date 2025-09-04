@@ -141,7 +141,7 @@ const watchlistSlice = createSlice({
       state.lastDataUpdate = new Date().toISOString();
     },
 
-    // NEW: Update token data from WebSocket
+    // ✅ FIX: Update token data from WebSocket with robust fallbacks
     updateTokenDataFromWebSocket: (state, action: PayloadAction<{
       address: string;
       updates: Partial<EnhancedWatchlistTokenData>;
@@ -149,13 +149,48 @@ const watchlistSlice = createSlice({
       const { address, updates } = action.payload;
       const now = Date.now();
       
+      // ✅ CRITICAL FIX: Create token entry if it doesn't exist (for watchlisted tokens without data)
+      if (!state.tokenData[address]) {
+        // Check if this address is in the watchlist
+        const isWatchlisted = state.tokens.includes(address);
+        if (isWatchlisted) {
+          // Create minimal token data structure with robust fallbacks
+          state.tokenData[address] = {
+            address,
+            symbol: 'LOADING',
+            name: 'Loading...',
+            decimals: 9,
+            logoURI: '',
+            price: 0,
+            priceChange24h: 0,
+            marketCap: 0,
+            liquidity: 0,
+            volume24h: 0,
+            dataSource: 'websocket',
+            lastUpdated: now,
+            isLive: true,
+          } as EnhancedWatchlistTokenData;
+        }
+      }
+      
       if (state.tokenData[address]) {
         const currentToken = state.tokenData[address] as EnhancedWatchlistTokenData;
+        
+        // ✅ FIX: Merge updates with robust fallbacks to prevent undefined/null values
+        const sanitizedUpdates = {
+          ...updates,
+          // Ensure all numeric values have proper fallbacks
+          price: (typeof updates.price === 'number' && updates.price > 0) ? updates.price : currentToken.price || 0,
+          priceChange24h: (typeof updates.priceChange24h === 'number') ? updates.priceChange24h : currentToken.priceChange24h || 0,
+          marketCap: (typeof updates.marketCap === 'number' && updates.marketCap > 0) ? updates.marketCap : currentToken.marketCap || 0,
+          liquidity: (typeof updates.liquidity === 'number' && updates.liquidity > 0) ? updates.liquidity : currentToken.liquidity || 0,
+          volume24h: (typeof updates.volume24h === 'number' && updates.volume24h > 0) ? updates.volume24h : currentToken.volume24h || 0,
+        };
         
         // Always accept WebSocket data (highest priority)
         state.tokenData[address] = {
           ...currentToken,
-          ...updates,
+          ...sanitizedUpdates,
           dataSource: 'websocket',
           lastUpdated: now,
           isLive: true,
@@ -176,12 +211,44 @@ const watchlistSlice = createSlice({
       const updates = action.payload;
       
       updates.forEach(({ address, updates: tokenUpdates }) => {
+        // ✅ FIX: Create token entry if it doesn't exist (same as single update)
+        if (!state.tokenData[address]) {
+          const isWatchlisted = state.tokens.includes(address);
+          if (isWatchlisted) {
+            state.tokenData[address] = {
+              address,
+              symbol: 'LOADING',
+              name: 'Loading...',
+              decimals: 9,
+              logoURI: '',
+              price: 0,
+              priceChange24h: 0,
+              marketCap: 0,
+              liquidity: 0,
+              volume24h: 0,
+              dataSource: 'websocket',
+              lastUpdated: now,
+              isLive: true,
+            } as EnhancedWatchlistTokenData;
+          }
+        }
+        
         if (state.tokenData[address]) {
           const currentToken = state.tokenData[address] as EnhancedWatchlistTokenData;
           
+          // ✅ FIX: Sanitize batch updates with proper fallbacks
+          const sanitizedUpdates = {
+            ...tokenUpdates,
+            price: (typeof tokenUpdates.price === 'number' && tokenUpdates.price > 0) ? tokenUpdates.price : currentToken.price || 0,
+            priceChange24h: (typeof tokenUpdates.priceChange24h === 'number') ? tokenUpdates.priceChange24h : currentToken.priceChange24h || 0,
+            marketCap: (typeof tokenUpdates.marketCap === 'number' && tokenUpdates.marketCap > 0) ? tokenUpdates.marketCap : currentToken.marketCap || 0,
+            liquidity: (typeof tokenUpdates.liquidity === 'number' && tokenUpdates.liquidity > 0) ? tokenUpdates.liquidity : currentToken.liquidity || 0,
+            volume24h: (typeof tokenUpdates.volume24h === 'number' && tokenUpdates.volume24h > 0) ? tokenUpdates.volume24h : currentToken.volume24h || 0,
+          };
+          
           state.tokenData[address] = {
             ...currentToken,
-            ...tokenUpdates,
+            ...sanitizedUpdates,
             dataSource: 'websocket',
             lastUpdated: now,
             isLive: true,

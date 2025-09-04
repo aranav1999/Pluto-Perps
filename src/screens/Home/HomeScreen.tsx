@@ -1,61 +1,77 @@
 import React, { useCallback, useState, useEffect, useRef } from 'react';
-import { View, Text, ScrollView, RefreshControl, Animated, Alert, Dimensions } from 'react-native';
+import { View, Text, ScrollView, RefreshControl, Animated, Alert, Dimensions, Modal, TouchableOpacity } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, CommonActions, useFocusEffect, useRoute, RouteProp } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import LottieView from 'lottie-react-native';
 import { useTranslation } from 'react-i18next';
+import BN from 'bn.js';
 import { AppHeader } from '@/core/shared-ui';
 import { useAppSelector, useAppDispatch } from '@/shared/hooks/useReduxHooks';
+import { TokenInfo } from '@/modules/data-module/types/tokenTypes';
 import { useAuth } from '@/modules/wallet-providers/hooks/useAuth';
 import { store } from '@/shared/state/store';
 import TransferBalanceButton from '@/core/profile/components/transfer-balance-button/transferBalanceButton';
 import QRCodeModal from '@/components/QRCodeModal';
 import COLORS from '@/assets/colors';
+import Icons from '@/assets/svgs';
 import { styles } from './HomeScreen.styles';
 import { ManageTokensDrawer } from './ManageTokensDrawer';
 import TokenDetailsSheet from '@/core/shared-ui/TrendingTokenDetails/TokenDetailsSheet';
 import SelectPortfolioTokenModal from '@/modules/swap/components/SelectPortfolioTokenModal';
 import { useFundSolanaWallet } from '@privy-io/expo/ui';
 import { RootStackParamList } from '@/shared/navigation/RootNavigator';
-import { fetchAllPortfolioData, toggleAndSaveTokenVisibility, setPerpBalance, setPerpBalanceLoading, invalidatePortfolioCache, refreshPerpBalance } from '@/shared/state/portfolio/reducer';
-import { dataPrefetchService } from '@/shared/services/dataPrefetchService';
+import { fetchAllPortfolioData, toggleAndSaveTokenVisibility, invalidatePortfolioCache } from '@/shared/state/portfolio/reducer';
+import { getMarketImageUrl } from '@/shared/config/marketImages';
 import dogWakingAnimation from '@/assets/animation/dog-waking.json';
-import { SwipeableTokenItem } from './SwipeableTokenItem';
 import { useDrift } from '@/modules/wallet-providers/hooks/useDriftClient';
-import { BackgroundEffects, Holdings, HeaderActions, BalanceSection, CashDetailsDrawer } from './components';
+import { BackgroundEffects, Holdings, HeaderActions, CashDetailsDrawer } from './components';
 import { fetchUserPositions, showPnLModal, selectPnLModalState, selectShouldShowPnLModalForWallet, hidePnLModal } from '@/shared/state/perpsPositions';
-import { driftBalanceCache } from '@/shared/services/driftBalanceCache';
+import DepositModal from '@/screens/perps/components/DepositModal';
+import WithdrawModal from '@/screens/perps/components/WithdrawModal';
+import TokenSelectionModal from '@/screens/perps/components/TokenSelectionModal';
 import { NetWorthShimmer, BalanceLoadingIndicator } from '@/shared/components';
 import { useBalanceRefresh } from '@/shared/hooks/useBalanceRefresh';
-import CustomToast from '@/shared/components/CustomToast';
+import { useToast } from '@/shared/contexts/ToastContext';
 import { usePerpsPositions } from '@/screens/perps/hooks/usePerpsPositions';
-import { PnLSummaryModal } from './components/PnLSummaryModal';
-import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
+import { usePerpsBalances } from '@/screens/perps/hooks/usePerpsBalances';
 import { selectIsDriftServiceReady, selectHasDriftUserAccount, selectServerDriftAccountStatus } from '@/shared/state/driftService/selectors';
 import { fetchDriftAccountFromServer } from '@/shared/state/driftService/reducer';
+import { TOKEN_IMAGES } from '@/shared/config/tokenMaps';
+import { browserSessionManager } from '@/shared/services/browserSessionManager';
 
-const { height: SCREEN_HEIGHT } = Dimensions.get('window');
+// Deposit tokens for modal
+const DEPOSIT_TOKENS: TokenInfo[] = [
+  {
+    symbol: 'SOL',
+    name: 'Solana',
+    address: 'So11111111111111111111111111111111111111112',
+    decimals: 9,
+    logoURI: '',
+  },
+  {
+    symbol: 'USDC',
+    name: 'USDC',
+    address: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
+    decimals: 6,
+    logoURI: '',
+  },
+  {
+    symbol: 'SEND',
+    name: 'Send',
+    address: 'SENDdRQtYMWaQrBroBrJ2Q53fgVuq95CV9UPGEvpCxa',
+    decimals: 6,
+    logoURI: '',
+  },
+];
 
 type HomeScreenNavigationProp = NativeStackNavigationProp<RootStackParamList, 'HomeScreen'>;
 type HomeScreenRouteProp = RouteProp<RootStackParamList, 'HomeScreen'>;
 
-// Token image mapping - same as used in other components
+// ✅ UPDATED: Use dynamic S3 CDN image service instead of hardcoded mappings
 const getTokenImageUrl = (tokenSymbol: string): string => {
-  const tokenImages: Record<string, string> = {
-    'BTC': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/9n4nbM75f5Ui33ZbPYXn59EwSgE8CGsHtAeTH5YFeJ9E/logo.png',
-    'SOL': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/So11111111111111111111111111111111111111112/logo.png',
-    'ETH': 'https://drift-public.s3.eu-central-1.amazonaws.com/assets/icons/markets/eth-v1.svg',
-    'SUI': 'https://pbs.twimg.com/profile_images/1928528183466373120/4xpp6RSr_400x400.jpg',
-    'WIF': 'https://dd.dexscreener.com/ds-data/tokens/solana/EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm.png',
-    'TAO': 'https://s2.coinmarketcap.com/static/img/coins/64x64/22974.png',
-    'XRP': 'https://pbs.twimg.com/profile_images/1864533793945640960/7aJUzLpc_400x400.jpg',
-    'BNB': 'https://drift-public.s3.eu-central-1.amazonaws.com/assets/icons/markets/bnb.svg',
-    '1MBONK': 'https://arweave.net/hQiPZOsRZXGXBJd_82PhVdlM_hACsT_q6wqwf5cSY7I',
-    'HYPE': 'https://pbs.twimg.com/profile_images/1646991609416806408/vKLEZxhh_400x400.png'
-  };
-
-  return tokenImages[tokenSymbol] || tokenImages['SOL']; // fallback to SOL
+  return getMarketImageUrl(tokenSymbol);
 };
 
 export default function HomeScreen() {
@@ -64,6 +80,7 @@ export default function HomeScreen() {
   const navigation = useNavigation<HomeScreenNavigationProp>();
   const route = useRoute<HomeScreenRouteProp>();
   const walletAddress = useAppSelector((state) => state.auth.address);
+  const isLoggedIn = useAppSelector((state) => state.auth.isLoggedIn);
   const { refreshAllData } = useBalanceRefresh(); // Add comprehensive refresh hook
 
   // State for manage tokens drawer
@@ -76,7 +93,7 @@ export default function HomeScreen() {
   // New state for the token selection flow
   const [isTokenSelectionVisible, setIsTokenSelectionVisible] = useState(false);
   const [preselectedToken, setPreselectedToken] = useState<any>(null);
-  
+
   // State for scanned recipient address from QR code
   const [scannedRecipientAddress, setScannedRecipientAddress] = useState<string>('');
 
@@ -86,6 +103,8 @@ export default function HomeScreen() {
   // State for token details sheet
   const [selectedToken, setSelectedToken] = useState<any>(null);
   const [isTokenDetailsVisible, setIsTokenDetailsVisible] = useState(false);
+  // Guard against re-entrant opens causing repeated state updates
+  const isOpeningTokenDetailsRef = useRef(false);
 
   // State for holdings section tabs
   const [activeHoldingsTab, setActiveHoldingsTab] = useState<'holdings' | 'perps'>('holdings');
@@ -93,14 +112,16 @@ export default function HomeScreen() {
   // State for cash details drawer
   const [isCashDrawerVisible, setIsCashDrawerVisible] = useState(false);
 
+  // State for deposit and withdraw modals from BalanceSection
+  const [isDepositModalVisible, setIsDepositModalVisible] = useState(false);
+  const [isWithdrawModalVisible, setIsWithdrawModalVisible] = useState(false);
+  
+  // State for cross margin info modal
+  const [isCrossMarginModalVisible, setIsCrossMarginModalVisible] = useState(false);
+
   // Account creation state (removed - now handled in Holdings component)
 
-  // Toast state
-  const [toastVisible, setToastVisible] = useState(false);
-  const [toastMessage, setToastMessage] = useState('');
-  const [toastIsError, setToastIsError] = useState(false);
-  const [toastIsSuccess, setToastIsSuccess] = useState(false);
-  const [toastMarketLogo, setToastMarketLogo] = useState<string | undefined>(undefined);
+  // ✅ REMOVED: Local toast state - now using global ToastContext only
 
   // Drift service initialization completion state
   const [perpLoadingCompleted, setPerpLoadingCompleted] = useState(false);
@@ -109,6 +130,8 @@ export default function HomeScreen() {
 
   // Track if this is initial app startup (first time loading) vs subsequent refreshes
   const [isInitialAppLoad, setIsInitialAppLoad] = useState(true);
+
+
 
   // Account creation state
   const [accountCreationState, setAccountCreationState] = useState<{
@@ -129,33 +152,22 @@ export default function HomeScreen() {
     const params = route.params as any;
     if (params?.openSendModal && params?.recipientAddress) {
       console.log('📱 HomeScreen: Received QR scan result, opening send modal with address:', params.recipientAddress);
-      
+
       // Set the scanned address
       setScannedRecipientAddress(params.recipientAddress);
-      
+
       // Open the send modal with a slight delay to ensure proper state initialization
       setTimeout(() => {
         setIsSendModalVisible(true);
       }, 100);
-      
+
       // Clear the route parameters to prevent the modal from reopening on re-renders
       navigation.setParams({ openSendModal: undefined, recipientAddress: undefined } as any);
     }
   }, [route.params, navigation]);
 
-  // Toast functions to pass down to components
-  const showToast = useCallback((message: string, isError: boolean = false, isSuccess: boolean = false, marketLogo?: string) => {
-    setToastMessage(message);
-    setToastIsError(isError);
-    setToastIsSuccess(isSuccess);
-    setToastMarketLogo(marketLogo);
-    setToastVisible(true);
-  }, []);
-
-  const hideToast = useCallback(() => {
-    setToastVisible(false);
-    setToastMarketLogo(undefined);
-  }, []);
+  // ✅ USE GLOBAL TOAST: Import global toast context instead of local state
+  const { showToast, hideToast } = useToast();
 
   // Drift-related state
   const [driftAvailableCollateral, setDriftAvailableCollateral] = useState<number>(0);
@@ -197,10 +209,42 @@ export default function HomeScreen() {
   const {
     handleClosePosition: handleClosePositionHook,
     positions,
-    pollingState,
+    isPollingActive,
     positionCount,
     realPositionCount
   } = usePerpsPositions();
+
+  // Perps balances hook for deposit/withdraw modals
+  const {
+    perpBalance: perpBalanceFromHook,
+    perpBalanceRaw,
+    freeCollateral,
+    freeCollateralRaw,
+    isProcessingDeposit,
+    isProcessingWithdraw,
+    handleDeposit: handleDriftDepositFromHook,
+    handleWithdraw: handleWithdrawFromHook,
+    actualSolBalance,
+    actualUsdcBalance,
+    actualSendBalance,
+    solPrice: solPriceFromHook,
+    usdcPrice,
+    sendPrice,
+    depositStateDescription,
+    clearDepositState,
+    withdrawStateDescription,
+    clearWithdrawState
+  } = usePerpsBalances();
+
+  // State for token selection in deposit modal
+  const [selectedDepositToken, setSelectedDepositToken] = useState<TokenInfo>({
+    symbol: 'USDC',
+    name: 'USDC',
+    address: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
+    decimals: 6,
+    logoURI: '',
+  });
+  const [isTokenSelectionModalVisible, setIsTokenSelectionModalVisible] = useState(false);
 
   // ✅ Monitor position changes to clear closing status when position is truly closed
   useEffect(() => {
@@ -270,6 +314,28 @@ export default function HomeScreen() {
       dispatch(fetchAllPortfolioData(walletAddress));
     }
   }, [portfolioState.isInitialized, portfolioState.lastUpdated, walletAddress, loading, dispatch]);
+
+  // ✅ SAFETY CHECK: Ensure portfolio data gets loaded even if auth reducer failed
+  useEffect(() => {
+    // Wait a bit after wallet address is available, then check if we need to force refresh
+    if (walletAddress && isLoggedIn) {
+      const timeoutId = setTimeout(() => {
+        const state = store.getState();
+        const portfolioState = state.portfolio;
+        
+        // If we've been logged in for 2 seconds but still have no portfolio data, force refresh
+        if (!portfolioState.isInitialized && 
+            !portfolioState.heliusLoading && 
+            !portfolioState.birdeyeLoading &&
+            portfolioState.lastUpdated === null) {
+          console.log('🚨 HomeScreen: SAFETY CHECK - Force refreshing portfolio data after 2s delay');
+          dispatch(fetchAllPortfolioData(walletAddress));
+        }
+      }, 2000);
+      
+      return () => clearTimeout(timeoutId);
+    }
+  }, [walletAddress, isLoggedIn, dispatch]);
 
   // Note: Removed cached balance clearing effect - using Redux state directly
 
@@ -400,8 +466,8 @@ export default function HomeScreen() {
 
   // Sync UI with drift data when perp balance is available from Redux
   useEffect(() => {
-    // Use perp balance as available collateral (simplified - unified drift manager handles the details)
-    setDriftAvailableCollateral(perpBalance || 0);
+    // Use free collateral as available collateral - this is the actual withdrawable amount
+    setDriftAvailableCollateral(freeCollateral || 0);
     setDriftUtilizedCollateral(0); // This would need to be calculated if needed
     setDriftUnrealizedProfit(0); // This would need to be calculated if needed
     // ✅ REMOVED: setHasDriftUserAccount - now using Redux hasPerpUserAccount directly
@@ -409,7 +475,7 @@ export default function HomeScreen() {
     // Only consider drift loading if we don't have any perp data and it's actually loading
     const isDriftActuallyLoading = perpBalanceLoading && perpBalance === 0 && !hasPerpUserAccount;
     setIsDriftLoading(isDriftActuallyLoading);
-  }, [hasPerpUserAccount, perpBalanceLoading, perpBalance]); // Depend on perp balance changes
+  }, [hasPerpUserAccount, perpBalanceLoading, perpBalance, freeCollateral]); // Depend on perp balance and free collateral changes
 
   // ✅ Enhanced onRefresh to include both spot and perp data
   const onRefresh = useCallback(async () => {
@@ -479,10 +545,38 @@ export default function HomeScreen() {
     }
   }, [loading, isInitialized, displayTotalValue, dogAnimationOpacity, netWorthOpacity, netWorthScale, holdingsSectionOpacity]);
 
-  // Smooth entrance animation for holdings section - always show for both empty and populated wallets
+  // ✅ DEFENSIVE HOLDINGS RENDERING: Phase 4 - Enhanced animation trigger with fallbacks
+  const componentMountTime = useRef(Date.now());
+  
   useEffect(() => {
-    // Show holdings section when not loading and we have initialized data
-    if (!loading && isInitialized && portfolioTokensCount >= 0) {
+    // ✅ PRIMARY CONDITION: Standard initialization check
+    const standardCondition = !loading && isInitialized && portfolioTokensCount >= 0;
+    
+    // ✅ FALLBACK CONDITION: Show Holdings after reasonable delay even if initialization seems stuck
+    const fallbackCondition = !loading && walletAddress && !isInitialized;
+    const timeSinceMount = Date.now() - componentMountTime.current;
+    const shouldUseFallback = fallbackCondition && timeSinceMount > 3000; // 3 second fallback
+    
+    // ✅ EMERGENCY CONDITION: Always show Holdings after 10 seconds if user is logged in
+    const emergencyCondition = walletAddress && timeSinceMount > 10000; // 10 second emergency fallback
+    
+    // ✅ IMMEDIATE CONDITION: If we have wallet address and no obvious loading, show immediately
+    const immediateCondition = walletAddress && !loading && portfolioTokensCount === undefined;
+    
+    if (standardCondition || shouldUseFallback || emergencyCondition || immediateCondition) {
+      const reason = immediateCondition ? 'immediate' : 
+                     emergencyCondition ? 'emergency' : 
+                     (shouldUseFallback ? 'fallback' : 'standard');
+      console.log(`✅ HomeScreen: Showing Holdings section (${reason} condition)`, {
+        loading,
+        isInitialized,
+        portfolioTokensCount,
+        timeSinceMount: Math.round(timeSinceMount / 1000) + 's'
+      });
+      
+      // ✅ CRITICAL FIX: Show immediately when standard condition is met (data is ready)
+      const shouldShowImmediately = standardCondition || emergencyCondition || immediateCondition;
+      
       const timer = setTimeout(() => {
         Animated.parallel([
           Animated.timing(holdingsSectionOpacity, {
@@ -497,11 +591,18 @@ export default function HomeScreen() {
             useNativeDriver: true,
           }),
         ]).start();
-      }, 300); // Delay after net worth appears
+      }, shouldShowImmediately ? 0 : 300); // No delay when data is ready
 
       return () => clearTimeout(timer);
     }
-  }, [portfolioTokensCount, loading, isInitialized, holdingsSectionOpacity, holdingsSectionTranslateY]);
+  }, [
+    portfolioTokensCount, 
+    loading, 
+    isInitialized, 
+    walletAddress,
+    holdingsSectionOpacity, 
+    holdingsSectionTranslateY
+  ]);
 
   // Toggle token visibility using Redux
   const handleToggleToken = useCallback((tokenAddress: string) => {
@@ -548,35 +649,103 @@ export default function HomeScreen() {
     setIsReceiveModalVisible(true);
   };
 
-  // Handle deposit - directly open Privy's funding UI
+  // Handle cross margin info modal
+  const openCrossMarginModal = useCallback(() => {
+    setIsCrossMarginModalVisible(true);
+  }, []);
+
+  // Handle deposit - directly open Privy's funding UI with browser session management
   const handleDeposit = useCallback(async () => {
     if (!walletAddress) {
       console.warn('No wallet address available for funding');
       return;
     }
 
+    // Check if we can start a funding session
+    if (!browserSessionManager.canStartSession('funding')) {
+      const status = browserSessionManager.getStatus();
+      console.warn('Cannot start funding session due to conflicts:', status);
+      showToast('Please close any open browsers and try again', true, false);
+      return;
+    }
+
+    // Register the funding session
+    const sessionId = `funding-${Date.now()}`;
+    console.log('[HomeScreen] Attempting to register funding session:', sessionId);
+    if (!browserSessionManager.registerSession(sessionId, 'funding', 'HomeScreen')) {
+      console.warn('[HomeScreen] Failed to register funding session');
+      showToast('Another process is using the browser. Please try again.', true, false);
+      return;
+    }
+    console.log('[HomeScreen] Successfully registered funding session:', sessionId);
+
     try {
       console.log('Opening Privy funding UI for wallet:', walletAddress);
 
-      await fundWallet({
+      // Add a small delay to ensure session is properly registered
+      await new Promise(resolve => setTimeout(resolve, 100));
+
+      const result = await fundWallet({
         address: walletAddress,
         amount: '0.1', // Default amount, user can change in Privy's UI
       });
 
-      console.log('Funding flow completed');
+      console.log('Funding flow completed successfully:', result);
+      showToast('Funding completed successfully', false, true);
     } catch (error: any) {
       console.error('Funding error:', error);
-      // Log error instead of showing disruptive alert
+
+      // Handle browser session conflicts specifically
+      if (error.message?.includes('Another web browser is already open') ||
+        error.message?.includes('openAuthSessionAsync')) {
+        console.log('Browser conflict detected, attempting retry after delay...');
+
+        // Show user-friendly message
+        showToast('Please wait, preparing funding flow...', false, false);
+
+        // Wait for any active browser sessions to close
+        setTimeout(async () => {
+          try {
+            console.log('Retrying Privy funding flow...');
+            await fundWallet({
+              address: walletAddress,
+              amount: '0.1',
+            });
+            console.log('Retry funding flow completed');
+            showToast('Funding flow opened successfully', false, true);
+          } catch (retryError: any) {
+            console.error('Retry funding error:', retryError);
+            if (!retryError.message?.includes('cancelled') && !retryError.message?.includes('canceled')) {
+              showToast('Unable to open funding flow. Please try again in a moment.', true, false);
+            }
+          }
+        }, 2000); // Wait 2 seconds for other browser sessions to close
+
+        return; // Don't show the generic error message below
+      }
+
+      // Log error instead of showing disruptive alert for other errors
       if (!error.message?.includes('cancelled') && !error.message?.includes('canceled')) {
         console.warn('Funding failed:', error.message || 'Failed to open funding flow');
+        showToast('Funding flow failed. Please try again.', true, false);
       }
+    } finally {
+      // Always unregister the session when done
+      console.log('[HomeScreen] Unregistering funding session:', sessionId);
+      browserSessionManager.unregisterSession(sessionId);
     }
-  }, [walletAddress, fundWallet]);
+  }, [walletAddress, fundWallet, showToast]);
 
   // Handle token press - open token details sheet - optimized with stable references
   const handleTokenPress = useCallback((token: any) => {
-    console.log('Token pressed:', token.symbol, token);
-    console.log('Token change24hPercent:', token.change24hPercent);
+    // Prevent re-entrant presses from triggering multiple openings
+    if (isOpeningTokenDetailsRef.current || isTokenDetailsVisible) {
+      return;
+    }
+    isOpeningTokenDetailsRef.current = true;
+    // Keep logs lightweight to avoid expensive serialization of large objects
+    console.log('Token pressed:', token?.symbol, token?.address);
+    console.log('Token change24hPercent:', token?.change24hPercent);
 
     // Special handling for SOL
     let tokenForDetails;
@@ -610,7 +779,12 @@ export default function HomeScreen() {
     console.log('Token for details (mapped):', tokenForDetails);
     setSelectedToken(tokenForDetails);
     setIsTokenDetailsVisible(true);
-  }, [solPrice]);
+
+    // Release the guard shortly after scheduling the open
+    setTimeout(() => {
+      isOpeningTokenDetailsRef.current = false;
+    }, 300);
+  }, [solPrice, isTokenDetailsVisible]);
 
   // Handle close token details
   const handleCloseTokenDetails = useCallback(() => {
@@ -629,8 +803,8 @@ export default function HomeScreen() {
 
   const getProfitColor = (value: number): string => {
     if (isNaN(value) || value === null || value === undefined) return COLORS.greyMid;
-    if (value > 0) return '#34C759';
-    if (value < 0) return '#FF453A'; // Brighter red for better visibility
+    if (value > 0) return COLORS.neonGreen;
+    if (value < 0) return COLORS.neonRed;
     return COLORS.greyMid;
   };
 
@@ -642,49 +816,15 @@ export default function HomeScreen() {
   };
 
   const handleDriftDeposit = () => {
-    // Navigate to MainTabs and then to Perps tab with openDeposit parameter
-    console.log('Navigating to Perps tab with deposit modal...');
-
-    try {
-      // Navigate to MainTabs with Perps as the target screen and openDeposit parameter
-      navigation.dispatch(
-        CommonActions.navigate({
-          name: 'MainTabs',
-          params: {
-            screen: 'Perps',
-            params: {
-              openDeposit: true,
-            },
-          },
-        })
-      );
-    } catch (error) {
-      console.error('Navigation error:', error);
-      console.warn('Navigation to Perps failed - user should tap the Perps tab (♾️) at the bottom to access the deposit screen');
-    }
+    // Open deposit modal directly on HomeScreen instead of navigating
+    console.log('Opening deposit modal on HomeScreen...');
+    setIsDepositModalVisible(true);
   };
 
   const handleTransferToSpot = () => {
-    // Navigate to MainTabs and then to Perps tab with openWithdraw parameter
-    console.log('Navigating to Perps tab with withdraw modal...');
-
-    try {
-      // Navigate to MainTabs with Perps as the target screen and openWithdraw parameter
-      navigation.dispatch(
-        CommonActions.navigate({
-          name: 'MainTabs',
-          params: {
-            screen: 'Perps',
-            params: {
-              openWithdraw: true,
-            },
-          },
-        })
-      );
-    } catch (error) {
-      console.error('Navigation error:', error);
-      console.warn('Navigation to Perps failed - user should tap the Perps tab (♾️) at the bottom to access the withdraw screen');
-    }
+    // Open withdraw modal directly on HomeScreen instead of navigating
+    console.log('Opening withdraw modal on HomeScreen...');
+    setIsWithdrawModalVisible(true);
   };
 
   // Account creation handlers (removed - now handled in Holdings component)
@@ -862,10 +1002,11 @@ export default function HomeScreen() {
 
           console.log(`📊 HomeScreen: Auto-fetch completed, found ${realPositionCount} real positions`);
 
-          if (realPositionCount > 0) {
-            console.log(`🚀 HomeScreen: Auto-starting polling for ${realPositionCount} positions after auto-fetch`);
-            const { positionPollingManager } = require('@/shared/services/positionPollingManager');
-            positionPollingManager.ensurePollingActive(walletAddress, realPositionCount);
+          const totalPositionCount = positions.length;
+          if (totalPositionCount > 0) {
+            console.log(`🚀 HomeScreen: Auto-starting 100ms polling for ${totalPositionCount} positions (${realPositionCount} real, ${totalPositionCount - realPositionCount} optimistic) after auto-fetch`);
+            const { simplePositionPoller } = require('@/shared/services/simplePositionPoller');
+            simplePositionPoller.startPolling(walletAddress, totalPositionCount);
           } else {
             console.log('ℹ️ HomeScreen: No positions found after auto-fetch, polling not started');
           }
@@ -898,9 +1039,11 @@ export default function HomeScreen() {
 
           console.log(`📊 HomeScreen: Transition fetch completed, found ${realPositionCount} real positions`);
 
-          if (realPositionCount > 0) {
-            const { positionPollingManager } = require('@/shared/services/positionPollingManager');
-            positionPollingManager.ensurePollingActive(walletAddress, realPositionCount);
+          const totalPositionCount = positions.length;
+          if (totalPositionCount > 0) {
+            console.log(`🚀 HomeScreen: Starting 100ms polling for ${totalPositionCount} positions (${realPositionCount} real, ${totalPositionCount - realPositionCount} optimistic) after transition`);
+            const { simplePositionPoller } = require('@/shared/services/simplePositionPoller');
+            simplePositionPoller.startPolling(walletAddress, totalPositionCount);
           }
         }
       });
@@ -910,6 +1053,21 @@ export default function HomeScreen() {
     prevDriftServiceReadyHome.current = driftServiceReady;
     prevIsDriftInitializingHome.current = isDriftInitializing;
   }, [driftServiceReady, isDriftInitializing, walletAddress, activeHoldingsTab, hasDriftUserAccountFromService, dispatch]);
+
+  // Modal close handlers
+  const handleCloseDepositModal = () => {
+    setIsDepositModalVisible(false);
+    if (clearDepositState) {
+      clearDepositState();
+    }
+  };
+
+  const handleCloseWithdrawModal = () => {
+    setIsWithdrawModalVisible(false);
+    if (clearWithdrawState) {
+      clearWithdrawState();
+    }
+  };
 
   // Cleanup effect to clear polling timeout when component unmounts
   useEffect(() => {
@@ -922,7 +1080,7 @@ export default function HomeScreen() {
   }, []);
 
   return (
-    <View style={{ flex: 1, backgroundColor: COLORS.backgroundHomeScreen}}>
+    <View style={{ flex: 1, backgroundColor: COLORS.backgroundHomeScreen }}>
       <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
         <BackgroundEffects />
 
@@ -1062,8 +1220,6 @@ export default function HomeScreen() {
               getProfitColor={getProfitColor}
               getProfitPrefix={getProfitPrefix}
               onPricesUpdated={handlePricesUpdated}
-              showToast={showToast}
-              hideToast={hideToast}
               // BalanceSection props - use stable cached values
               spotBalance={stableSpotBalance}
               perpBalance={stablePerpBalance}
@@ -1075,6 +1231,8 @@ export default function HomeScreen() {
               onRefreshClosingStatus={handleRefreshClosingStatus}
               // Account creation (now handled internally by Holdings)
               solBalance={solBalance}
+              // Cross margin modal handler
+              onOpenCrossMarginModal={openCrossMarginModal}
               // ✅ NEW: Pass chart ref for immediate position removal (null for HomeScreen since it doesn't have a chart)
               chartRef={null}
             />
@@ -1119,6 +1277,15 @@ export default function HomeScreen() {
         }}
         preselectedToken={preselectedToken}
         recipientAddress={scannedRecipientAddress}
+        onTransferComplete={() => {
+          // Refresh portfolio data when transfer completes
+          console.log('🔄 HomeScreen: Transfer completed, refreshing portfolio data');
+          if (walletAddress) {
+            dispatch(fetchAllPortfolioData(walletAddress));
+            // Also invalidate cache to ensure fresh data
+            dispatch(invalidatePortfolioCache());
+          }
+        }}
       />
 
       {/* Token Selection Modal for Send Flow */}
@@ -1126,7 +1293,6 @@ export default function HomeScreen() {
         visible={isTokenSelectionVisible}
         onClose={handleCloseTokenSelection}
         onTokenSelected={handleSendTokenSelected}
-        portfolioTokens={stablePortfolioData.tokens || []}
       />
 
       {/* Receive Modal */}
@@ -1149,18 +1315,250 @@ export default function HomeScreen() {
         getProfitPrefix={getProfitPrefix}
       />
 
-      {/* Custom Toast */}
-      <CustomToast
-        message={toastMessage}
-        isVisible={toastVisible}
-        isError={toastIsError}
-        isSuccess={toastIsSuccess}
-        onHide={hideToast}
-        marketLogo={toastMarketLogo}
+      {/* Deposit Modal */}
+      <DepositModal
+        visible={isDepositModalVisible}
+        onClose={handleCloseDepositModal}
+        hasUserAccount={hasPerpUserAccount}
+        onDeposit={async (amount: string | BN, token: TokenInfo) => {
+          console.log('🎯 HomeScreen onDeposit called with:', {
+            amount: BN.isBN(amount) ? `BN(${amount.toString()})` : amount,
+            token: token.symbol,
+          });
+
+          // Handle both BN and string amounts
+          let numericAmount: number;
+
+          if (BN.isBN(amount)) {
+            // For USDC: Convert BN lamports to decimal amount
+            const { lamportsToUsdc } = require('@/shared/utils/precisionMath');
+            numericAmount = parseFloat(lamportsToUsdc(amount));
+            console.log('✅ BN amount converted to decimal:', {
+              lamports: amount.toString(),
+              decimal: numericAmount,
+              token: token.symbol,
+            });
+          } else {
+            // For other tokens: Parse string amount
+            numericAmount = parseFloat(amount);
+            if (isNaN(numericAmount)) {
+              console.error('❌ Invalid string amount entered:', amount);
+              throw new Error('Invalid amount entered.');
+            }
+            console.log('✅ String amount validated:', numericAmount);
+          }
+
+          console.log('🔄 Calling handleDriftDepositFromHook...');
+
+          try {
+            const result = await handleDriftDepositFromHook(numericAmount, token);
+            console.log('📤 handleDriftDepositFromHook completed with result:', result);
+            return result;
+          } catch (error) {
+            console.error('❌ HomeScreen onDeposit caught error:', error);
+            throw error;
+          }
+        }}
+        isProcessingDeposit={isProcessingDeposit}
+        depositStateDescription={depositStateDescription}
+        clearDepositState={clearDepositState}
+        selectedToken={selectedDepositToken}
+        onSelectToken={setSelectedDepositToken}
+        onOpenTokenSelection={() => setIsTokenSelectionModalVisible(true)}
+        tokenImages={TOKEN_IMAGES}
+        tokenPrices={{
+          SOL: solPriceFromHook || solPrice,
+          USDC: usdcPrice,
+          SEND: sendPrice,
+        }}
       />
+
+      {/* Token Selection Modal for Deposit */}
+      <TokenSelectionModal
+        visible={isTokenSelectionModalVisible}
+        onClose={() => setIsTokenSelectionModalVisible(false)}
+        onSelectToken={(token: TokenInfo) => {
+          setSelectedDepositToken(token);
+          setIsTokenSelectionModalVisible(false);
+        }}
+        walletBalances={{
+          SOL: {
+            balance: actualSolBalance.toString(),
+            usdValue: actualSolBalance * (solPriceFromHook || solPrice),
+          },
+          USDC: {
+            balance: actualUsdcBalance,
+            usdValue: parseFloat(actualUsdcBalance) || 0,
+          },
+          SEND: {
+            balance: actualSendBalance,
+            usdValue: parseFloat(actualSendBalance) * sendPrice,
+          },
+        }}
+        tokenImages={TOKEN_IMAGES}
+        title="Choose Preferred Token"
+        isWithdraw={false}
+        tokenOptions={DEPOSIT_TOKENS}
+      />
+
+      {/* Withdraw Modal */}
+      <WithdrawModal
+        visible={isWithdrawModalVisible}
+        onClose={handleCloseWithdrawModal}
+        onWithdraw={async (amountLamports: BN) => {
+          console.log(
+            '🎯 HomeScreen onWithdraw called with precise lamports amount:',
+            amountLamports.toString(),
+          );
+
+          const { lamportsToUsdc } = require('@/shared/utils/precisionMath');
+          const decimalAmount = parseFloat(lamportsToUsdc(amountLamports));
+          console.log('📊 Equivalent USDC amount:', decimalAmount);
+
+          if (amountLamports.isZero()) {
+            console.error('❌ Invalid amount: zero lamports');
+            throw new Error('Invalid amount entered.');
+          }
+
+          console.log('🔄 Calling handleWithdrawFromHook for USDC...');
+
+          try {
+            const usdcToken: TokenInfo = {
+              address: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
+              symbol: 'USDC',
+              name: 'USDC',
+              decimals: 6,
+              logoURI: '',
+            };
+            const result = await handleWithdrawFromHook(amountLamports, usdcToken);
+            console.log('📤 handleWithdrawFromHook completed with result:', result);
+            return result;
+          } catch (error) {
+            console.error('❌ HomeScreen onWithdraw caught error:', error);
+            throw error;
+          }
+        }}
+        isProcessingWithdraw={isProcessingWithdraw}
+        balance={perpBalanceFromHook || stablePerpBalance}
+        balanceRaw={perpBalanceRaw}
+        freeCollateral={freeCollateral}
+        freeCollateralRaw={freeCollateralRaw}
+        withdrawStateDescription={withdrawStateDescription}
+        clearWithdrawState={clearWithdrawState}
+      />
+
+      {/* ✅ REMOVED: Local CustomToast - now using global MultiToastManager only */}
 
       {/* ✅ REMOVED: Local PnL modal instance - now handled globally */}
       {/* PnL modal is now managed by GlobalPnLModalManager to prevent multiple instances */}
+
+      {/* Cross Margin Info Modal */}
+      <Modal
+        transparent={true}
+        visible={isCrossMarginModalVisible}
+        animationType="fade"
+        onRequestClose={() => setIsCrossMarginModalVisible(false)}>
+        <View
+          style={{
+            flex: 1,
+            backgroundColor: 'rgba(0, 0, 0, 0.8)',
+            justifyContent: 'center',
+            alignItems: 'center',
+            zIndex: 10,
+          }}>
+          <View
+            style={{
+              backgroundColor: COLORS.lightBackground,
+              borderRadius: 20,
+              margin: 20,
+              maxWidth: 340,
+              width: '90%',
+              shadowColor: '#000',
+              shadowOffset: { width: 0, height: 10 },
+              shadowOpacity: 0.3,
+              shadowRadius: 20,
+              elevation: 20,
+              borderWidth: 1,
+              borderColor: COLORS.brandPrimaryBorder,
+            }}>
+            <LinearGradient
+              colors={[
+                'transparent',
+                COLORS.brandPrimaryLight,
+                COLORS.brandPrimaryMedium,
+                COLORS.brandPrimaryLight,
+                'transparent',
+              ]}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 0 }}
+              style={{
+                borderRadius: 20,
+                padding: 24,
+                alignItems: 'center',
+              }}>
+              {/* Shield Icon */}
+              <View
+                style={{
+                  width: 60,
+                  height: 60,
+                  borderRadius: 30,
+                  backgroundColor: COLORS.brandPrimaryLight,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  marginBottom: 12,
+                }}>
+                <Icons.GreenShield width={40} height={40} />
+              </View>
+
+              {/* Title */}
+              <Text
+                style={{
+                  fontSize: 20,
+                  fontWeight: 'bold',
+                  marginBottom: 8,
+                  textAlign: 'center',
+                  color: COLORS.white,
+                }}>
+                Protected by Cross Margin
+              </Text>
+
+              {/* Description */}
+              <Text
+                style={{
+                  fontSize: 14,
+                  textAlign: 'center',
+                  marginBottom: 24,
+                  color: 'rgba(255, 255, 255, 0.8)',
+                  lineHeight: 20,
+                }}>
+                Available wallet funds may support your positions to reduce
+                liquidation risk.
+              </Text>
+
+              {/* Button */}
+              <TouchableOpacity
+                style={{
+                  backgroundColor: COLORS.brandPrimary,
+                  paddingHorizontal: 32,
+                  paddingVertical: 14,
+                  borderRadius: 12,
+                  minWidth: 120,
+                  alignItems: 'center',
+                }}
+                onPress={() => setIsCrossMarginModalVisible(false)}>
+                <Text
+                  style={{
+                    color: COLORS.backgroundHomeScreen,
+                    fontSize: 16,
+                    fontWeight: '600',
+                  }}>
+                  Continue Trading
+                </Text>
+              </TouchableOpacity>
+            </LinearGradient>
+          </View>
+        </View>
+      </Modal>
 
       {/* Account Creation Drawer (removed - now handled in Holdings component) */}
     </View>

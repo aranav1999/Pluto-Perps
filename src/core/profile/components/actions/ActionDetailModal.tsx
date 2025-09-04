@@ -136,11 +136,15 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
   const isTransfer = action.enrichedType === 'TRANSFER' || action.tx_type === 'transfer';
   const isSwap = action.enrichedType === 'SWAP' || action.tx_type === 'swap';
   const isPerpOrder = action.enrichedType === 'PERP_ORDER' || action.type === 'perp_order' || !!(action as any).drift_data;
+  const isDriftTransaction = action.type === 'drift_transaction' || !!(action as any).drift_transaction_data;
 
   // Determine the action type
   let actionType = action.enrichedType || action.transactionType || action.type || t('history.transaction');
   if (isGroupedTransaction) {
     actionType = t('actionDetail.groupedTransaction');
+  } else if (isDriftTransaction) {
+    const driftTxData = (action as any).drift_transaction_data;
+    actionType = driftTxData?.transactionType === 'deposit' ? 'Deposit' : 'Withdraw';
   } else {
     if (actionType === 'SWAP') actionType = t('history.swap');
     if (actionType === 'TRANSFER') actionType = t('history.transfer');
@@ -171,9 +175,35 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
   const date = action.timestamp ? formatDate(action.timestamp) : '—';
   const solscanURL = `https://solscan.io/tx/${signature}`;
 
-  // Extract transaction details for swaps, transfers, and perp orders
+  // Extract transaction details for swaps, transfers, drift transactions, and perp orders
   const transactionDetails = useMemo(() => {
-    if (isPerpOrder && ((action as any).drift_data || action.enrichedData)) {
+    if (isDriftTransaction && (action as any).drift_transaction_data) {
+      // Handle drift account transactions (deposits/withdrawals)
+      const driftTxData = (action as any).drift_transaction_data;
+      const isDeposit = driftTxData.transactionType === 'deposit';
+
+      return {
+        isDriftTransaction: true,
+        transactionType: driftTxData.transactionType,
+        isDeposit,
+        driftTransactionInfo: {
+          id: driftTxData.id,
+          walletAddress: driftTxData.wallet_address,
+          driftAccountAddress: driftTxData.drift_account_address,
+          amountUsdc: driftTxData.amountUsdc,
+          sourceTokenSymbol: driftTxData.sourceTokenSymbol,
+          sourceAmount: driftTxData.sourceAmount,
+          transactionSignature: driftTxData.transaction_signature || action.signature,
+          createdAt: driftTxData.created_at
+        },
+        dexInfo: {
+          source: 'Drift Protocol',
+          sourceName: 'Drift Protocol',
+          blockTime: action.timestamp,
+          txHash: driftTxData.transaction_signature || action.signature,
+        }
+      };
+    } else if (isPerpOrder && ((action as any).drift_data || action.enrichedData)) {
       // Handle PERP order transactions
       const driftData = (action as any).drift_data || {};
       const orderDetails = action.enrichedData?.orderDetails || {};
@@ -494,15 +524,15 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
       <ScrollableBaseDrawer
         visible={visible}
         onClose={onClose}
-        title={isPerpOrder ? 'Perps Transaction' : t('actionDetail.title')}
+        title={isPerpOrder ? 'Perps Transaction' : isDriftTransaction ? 'Deposit/Withdraw Transaction' : t('actionDetail.title')}
         allowDragToClose={true}
         allowBackdropClose={true}
         showHandle={true}
         contentStyle={{
           paddingHorizontal: 6, // Reduced from BaseDrawer's default 24px
         }}>
-        {/* Transaction Type Banner - Skip for perp orders, swap transactions, and transfers */}
-        {!isPerpOrder && !isSwap && !isTransfer && (
+        {/* Transaction Type Banner - Skip for perp orders, swap transactions, transfers, and drift transactions */}
+        {!isPerpOrder && !isSwap && !isTransfer && !isDriftTransaction && (
           <View
             style={[styles.typeBanner, {backgroundColor: `${accentColor}20`}]}>
             <View
@@ -695,9 +725,136 @@ const ActionDetailModal: React.FC<ActionDetailModalProps> = ({
           </View>
         )}
 
+        {/* Drift Transaction Details (Deposits/Withdrawals) */}
+        {transactionDetails?.isDriftTransaction && transactionDetails.driftTransactionInfo && (
+          <View style={styles.newSwapContainer}>
+            {/* Token Icon Section */}
+            <View style={styles.transferTokenContainer}>
+              <TokenImage
+                symbol="USDC"
+                size={100}
+                style={styles.swapTokenImage}
+              />
+              {/* Direction Badge */}
+              <View style={styles.transferDirectionBadge}>
+                {transactionDetails.isDeposit ? (
+                  <Icons.ReceiveArrow
+                    width={20}
+                    height={20}
+                    color={COLORS.white}
+                  />
+                ) : (
+                  <Icons.SendArrow
+                    width={20}
+                    height={20}
+                    color={COLORS.white}
+                  />
+                )}
+                <Text style={styles.transferDirectionText}>
+                  {transactionDetails.isDeposit ? 'Deposit' : 'Withdraw'}
+                </Text>
+              </View>
+            </View>
+
+            {/* Transaction Details Container */}
+            <View style={styles.swapDetailsContainer}>
+              {/* Amount Section */}
+              <View style={styles.swapDetailRow}>
+                <View style={styles.swapDetailLeft}>
+                  <Text style={styles.swapDetailLabel}>
+                    {transactionDetails.isDeposit ? 'Deposited' : 'Withdrawn'}
+                  </Text>
+                  <Text style={styles.swapDetailSubLabel}>@</Text>
+                </View>
+                <View style={styles.swapDetailRight}>
+                  <Text
+                    style={[
+                      styles.swapDetailAmount,
+                      {
+                        color: transactionDetails.isDeposit ? COLORS.neonGreen : COLORS.neonRed,
+                      },
+                    ]}>
+                    {transactionDetails.isDeposit ? '+' : '-'}
+                    ${parseFloat(transactionDetails.driftTransactionInfo.amountUsdc).toFixed(2)} USDC
+                  </Text>
+                </View>
+              </View>
+
+              {/* Source Token Section (if different from USDC) */}
+              {transactionDetails.driftTransactionInfo.sourceTokenSymbol && 
+               transactionDetails.driftTransactionInfo.sourceTokenSymbol !== 'USDC' && 
+               transactionDetails.driftTransactionInfo.sourceAmount && (
+                <View style={styles.swapDetailRow}>
+                  <View style={styles.swapDetailLeft}>
+                    <Text style={styles.swapDetailLabel}>Source Amount</Text>
+                  </View>
+                  <View style={styles.swapDetailRight}>
+                    <Text style={styles.swapDetailValue}>
+                      {parseFloat(transactionDetails.driftTransactionInfo.sourceAmount).toFixed(4)} {transactionDetails.driftTransactionInfo.sourceTokenSymbol}
+                    </Text>
+                  </View>
+                </View>
+              )}
+
+              {/* Date Created Section */}
+              <View style={styles.swapDetailRow}>
+                <View style={styles.swapDetailLeft}>
+                  <Text style={styles.swapDetailLabel}>Date Created</Text>
+                </View>
+                <View style={styles.swapDetailRight}>
+                  <Text style={styles.swapDetailValue}>
+                    {action.timestamp ? formatSwapDate(action.timestamp) : '—'}
+                  </Text>
+                </View>
+              </View>
+
+              {/* Drift Account Section */}
+              <View style={styles.swapDetailRow}>
+                <View style={styles.swapDetailLeft}>
+                  <Text style={styles.swapDetailLabel}>Drift Account</Text>
+                </View>
+                <View style={styles.swapDetailRight}>
+                  <TouchableOpacity
+                    onPress={() => copyToClipboard(transactionDetails.driftTransactionInfo.driftAccountAddress, 'drift_account')}
+                    style={styles.poolAddressContainer}>
+                    <Text style={styles.swapDetailValue}>
+                      {truncateAddress(transactionDetails.driftTransactionInfo.driftAccountAddress)}
+                    </Text>
+                    <FontAwesome5
+                      name={copiedAddress === 'drift_account' ? 'check' : 'copy'}
+                      size={14}
+                      color={COLORS.greyMid}
+                      style={styles.copyIconSmall}
+                    />
+                  </TouchableOpacity>
+                </View>
+              </View>
+
+              {/* Protocol Section */}
+              <View style={styles.swapDetailRow}>
+                <View style={styles.swapDetailLeft}>
+                  <Text style={styles.swapDetailLabel}>Protocol</Text>
+                </View>
+                <View style={styles.swapDetailRight}>
+                  <Text style={styles.swapDetailValue}>Drift Protocol</Text>
+                </View>
+              </View>
+            </View>
+
+            {/* View Transaction Button */}
+            <TouchableOpacity
+              onPress={openSolscan}
+              style={styles.viewTransactionButton}
+              activeOpacity={0.8}>
+              <Text style={styles.viewTransactionText}>View Transaction</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+
         {/* New Swap Details UI - Matching the design */}
         {transactionDetails &&
           !transactionDetails.isTransfer &&
+          !transactionDetails.isDriftTransaction &&
           transactionDetails.inputToken &&
           transactionDetails.outputToken && (
             <View style={styles.newSwapContainer}>

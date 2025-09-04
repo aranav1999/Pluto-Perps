@@ -13,10 +13,8 @@ import styles from './styles';
 import COLORS from '@/assets/colors';
 import { TokenInfo } from '@/modules/data-module/types/tokenTypes';
 import { fetchTokenPrice } from '@/modules/data-module/services/tokenService';
-import CustomToast from '@/shared/components/CustomToast';
 import ShimmerText from '@/shared/components/ShimmerText';
 import { parseSimulationError, getOperationMessages } from '../../utils/errorParsing';
-import { Z_INDEX_LAYERS } from '@/shared/config/zIndexLayers';
 import { useAppSelector } from '@/shared/hooks';
 import { selectIsDriftServiceReady } from '@/shared/state/perpsPositions/selectors';
 import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
@@ -29,95 +27,14 @@ import {
   toTokenBaseUnits,
   fromTokenBaseUnits
 } from '@/shared/utils/precisionMath';
-import { UnifiedButton } from '@/shared/components/UnifiedButton';
-import { ButtonVariant, ButtonStateConfig } from '@/shared/components/UnifiedButton/types';
-import { Easing } from 'react-native';
+import { SwipeToConfirmSlider } from '@/modules/swap/components/SwipeToConfirmSlider';
 
-import { PublicKey } from '@solana/web3.js';
 import { useDispatch } from 'react-redux';
-import { clearNotification, enableTransactionNotifications, suppressTransactionNotifications } from '@/shared/state/notification/reducer';
+// TransactionNotification suppression removed - using CustomToast only
 import { useToast } from '@/shared/contexts/ToastContext';
+import { FontAwesome } from '@expo/vector-icons';
+import { BirdeyeToken } from '@/shared/state/portfolio/reducer';
 
-// Custom state machine for deposit button
-const depositStates: ButtonStateConfig[] = [
-  {
-    id: 'idle',
-    text: 'Deposit',
-    duration: 0,
-    hapticFeedback: false,
-    style: {
-      animation: 'fade',
-      direction: 'none',
-      easing: Easing.bezier(0.25, 0.46, 0.45, 0.94)
-    }
-  },
-  {
-    id: 'idle_create_account',
-    text: 'Create Account & Deposit',
-    duration: 0,
-    hapticFeedback: false,
-    style: {
-      animation: 'fade',
-      direction: 'none',
-      easing: Easing.bezier(0.25, 0.46, 0.45, 0.94)
-    }
-  },
-  {
-    id: 'initiating',
-    text: 'Initiating Deposit...',
-    duration: 1000,
-    hapticFeedback: true,
-    style: {
-      animation: 'slide',
-      direction: 'up',
-      easing: Easing.bezier(0.25, 0.46, 0.45, 0.94)
-    }
-  },
-  {
-    id: 'processing',
-    text: 'Processing Deposit...',
-    duration: 1500,
-    hapticFeedback: true,
-    style: {
-      animation: 'slide',
-      direction: 'up',
-      easing: Easing.bezier(0.25, 0.46, 0.45, 0.94)
-    }
-  },
-  {
-    id: 'confirming',
-    text: 'Confirming Transaction...',
-    duration: 1800,
-    hapticFeedback: false,
-    style: {
-      animation: 'slide',
-      direction: 'up',
-      easing: Easing.bezier(0.25, 0.46, 0.45, 0.94)
-    }
-  },
-  {
-    id: 'finalizing',
-    text: 'Finalizing Deposit...',
-    duration: 1200,
-    hapticFeedback: false,
-    style: {
-      animation: 'slide',
-      direction: 'up',
-      easing: Easing.bezier(0.25, 0.46, 0.45, 0.94)
-    }
-  },
-  {
-    id: 'complete',
-    text: 'Deposit Complete ✓',
-    duration: 800,
-    hapticFeedback: true,
-    style: {
-      animation: 'scale',
-      direction: 'none',
-      easing: Easing.bezier(0.68, -0.55, 0.265, 1.55)
-    }
-  }
-];
 
 interface DepositModalProps {
   visible: boolean;
@@ -130,7 +47,6 @@ interface DepositModalProps {
   selectedToken: TokenInfo;
   onSelectToken: (token: TokenInfo) => void;
   onOpenTokenSelection: () => void;
-  walletBalances: Record<string, { balance: string; usdValue: number }>;
   tokenImages: Record<string, any>;
   tokenPrices: Record<string, number>;
 }
@@ -147,6 +63,7 @@ const TokenIcon = ({
   style?: any;
   tokenImages: Record<string, any>;
 }) => {
+  const [imageError, setImageError] = useState(false);
   const imageSource = tokenImages[tokenName];
   const fallbackColors = {
     'Solana': '#9945FF',
@@ -155,18 +72,22 @@ const TokenIcon = ({
     'Credit / Debit Card': '#666666',
   };
 
-  if (imageSource) {
+  if (imageSource && !imageError) {
     // Determine if it's a local image (object) or remote URL (string)
     const source = typeof imageSource === 'string'
       ? { uri: imageSource }
       : imageSource;
 
     return (
-      <View style={[{ width: size, height: size, borderRadius: size / 2, overflow: 'hidden' }, style]}>
+      <View style={[{ borderRadius: 40 / 2, overflow: 'hidden' }, style]}>
         <Image
           source={source}
-          style={{ width: size, height: size }}
+          style={{ width: 40, height: 40 }}
           resizeMode="cover"
+          onError={() => {
+            console.warn(`Failed to load image for token ${tokenName}:`, imageSource);
+            setImageError(true);
+          }}
         />
       </View>
     );
@@ -198,7 +119,6 @@ const DepositModal: React.FC<DepositModalProps> = ({
   clearDepositState,
   selectedToken,
   onOpenTokenSelection,
-  walletBalances,
   tokenImages,
   tokenPrices,
 }) => {
@@ -206,16 +126,39 @@ const DepositModal: React.FC<DepositModalProps> = ({
   const { showToast: showGlobalToast } = useToast();
   const [depositAmount, setDepositAmount] = useState('');
 
+  // ✅ NEW: Get balance data from Redux portfolio state (same as Holdings component)
+  const portfolioState = useAppSelector(state => state.portfolio);
+  const { birdeyeData, solBalance: portfolioSolBalance, solPrice } = portfolioState;
+
+  // ✅ NEW: Helper function to get token balance from Redux state (replaces walletBalances prop)
+  const getTokenBalance = useCallback((tokenSymbol: string): { balance: string; usdValue: number } => {
+    if (tokenSymbol === 'SOL' || tokenSymbol === 'Solana') {
+      return {
+        balance: portfolioSolBalance?.toString() || '0',
+        usdValue: (portfolioSolBalance || 0) * (solPrice || 0)
+      };
+    }
+
+    // Find token in birdeyeData.tokens array
+    const token = birdeyeData.tokens?.find((t: BirdeyeToken) =>
+      t.symbol === tokenSymbol ||
+      (tokenSymbol === 'USDC' && t.symbol === 'USDC') ||
+      (tokenSymbol === 'SEND' && t.symbol === 'SEND')
+    );
+
+    if (token) {
+      return {
+        balance: token.balance || '0',
+        usdValue: token.balanceInUSD || 0
+      };
+    }
+
+    return { balance: '0', usdValue: 0 };
+  }, [portfolioSolBalance, solPrice, birdeyeData.tokens]);
+
   // ✅ NEW: Track precise BN amount for USDC and other tokens
   const [depositAmountBN, setDepositAmountBN] = useState<BN>(new BN(0));
   const [amountValidationError, setAmountValidationError] = useState<string | null>(null);
-
-  // Toast state
-  const [toastVisible, setToastVisible] = useState(false);
-  const [toastMessage, setToastMessage] = useState('');
-  const [toastIsError, setToastIsError] = useState(false);
-  const [toastIsSuccess, setToastIsSuccess] = useState(false);
-  const [toastShowLoading, setToastShowLoading] = useState(false);
 
   // Real-time price fetching state
   const [dynamicTokenPrices, setDynamicTokenPrices] = useState<Record<string, number>>({});
@@ -240,7 +183,6 @@ const DepositModal: React.FC<DepositModalProps> = ({
   // Reset state when modal visibility changes
   useEffect(() => {
     if (!visible) {
-      hideToast();
       setDepositAmount('');
       setDepositAmountBN(new BN(0)); // ✅ NEW: Reset BN amount
       setAmountValidationError(null); // ✅ NEW: Clear validation errors
@@ -248,17 +190,18 @@ const DepositModal: React.FC<DepositModalProps> = ({
       // Reset mounted ref when modal opens
       isMountedRef.current = true;
 
-      // ✅ NEW: Debug wallet balances when modal opens
-      const balanceStr = walletBalances[selectedToken.symbol]?.balance || '0';
-      const parsedBalance = parseFloat(balanceStr);
-      console.log('🔍 DepositModal opened - Debug walletBalances:', {
-        allBalances: walletBalances,
+      // ✅ NEW: Debug token balances when modal opens using Redux state
+      const tokenBalance = getTokenBalance(selectedToken.symbol);
+      const parsedBalance = parseFloat(tokenBalance.balance);
+      console.log('🔍 DepositModal opened - Debug Redux portfolio balances:', {
         selectedToken: selectedToken.symbol,
-        selectedTokenBalance: walletBalances[selectedToken.symbol],
+        tokenBalance: tokenBalance,
+        portfolioSolBalance,
+        birdeyeTokensCount: birdeyeData.tokens?.length || 0,
         currentBalance: parsedBalance
       });
     }
-  }, [visible, walletBalances, selectedToken]);
+  }, [visible, selectedToken, getTokenBalance, portfolioSolBalance, birdeyeData.tokens]);
 
   // Safe setTimeout that checks if component is mounted
   const safeSetTimeout = useCallback((callback: () => void, delay: number) => {
@@ -270,68 +213,6 @@ const DepositModal: React.FC<DepositModalProps> = ({
 
     return timeoutId;
   }, []);
-
-  const showToast = useCallback((message: string, isError: boolean = false, showLoading: boolean = false, isSuccess: boolean = false) => {
-    if (!isMountedRef.current) return;
-
-    console.log('🎯 showToast called with:', { message, isError, showLoading, isSuccess });
-    setToastMessage(message);
-    setToastIsError(isError);
-    setToastShowLoading(showLoading);
-    setToastIsSuccess(isSuccess);
-    setToastVisible(true);
-    console.log('🎯 Toast state should be updated now');
-  }, []);
-
-  const hideToast = useCallback(() => {
-    if (!isMountedRef.current) return;
-
-    console.log('🎯 hideToast called');
-    setToastVisible(false);
-    setToastShowLoading(false);
-    setToastIsError(false);
-    setToastIsSuccess(false);
-  }, []);
-
-  const handleKeypadPress = useCallback((key: string) => {
-    console.log('🔢 Keypad button clicked!', { key, isProcessingDeposit });
-    if (isProcessingDeposit) {
-      console.log('⚠️ Keypad blocked - deposit in progress');
-      return; // Prevent input during operation
-    }
-
-    let newAmount = '';
-    if (key === 'backspace') {
-      newAmount = depositAmount.slice(0, -1);
-    } else if (key === '.') {
-      newAmount = depositAmount.includes('.') ? depositAmount : depositAmount + key;
-    } else {
-      // If current value is '0' and user types a non-decimal digit, replace it
-      if (depositAmount === '0' && key !== '.') {
-        newAmount = key;
-      } else {
-        // For all other cases, just append
-        newAmount = depositAmount + key;
-      }
-    }
-
-    // ✅ NEW: Update both string and BN amounts with validation
-    const { baseUnits, isValid, error } = parseUserInputToTokenBaseUnits(newAmount, selectedToken.decimals);
-    setDepositAmount(newAmount);
-    setDepositAmountBN(baseUnits);
-    setAmountValidationError(isValid ? null : error || null);
-  }, [depositAmount, selectedToken.decimals]);
-
-  const handleMinimumAmount = () => {
-    if (isProcessingDeposit) return; // Prevent changes during operation
-
-    // ✅ NEW: Set both string and BN amounts for $15 minimum
-    const minAmountStr = '15';
-    const { baseUnits } = parseUserInputToTokenBaseUnits(minAmountStr, selectedToken.decimals);
-    setDepositAmount(minAmountStr);
-    setDepositAmountBN(baseUnits);
-    setAmountValidationError(null);
-  };
 
   // Function to format the deposit amount for better UI display
   const formatDepositAmount = useCallback((amount: string): string => {
@@ -386,16 +267,73 @@ const DepositModal: React.FC<DepositModalProps> = ({
     }
   }, []);
 
+  const handleKeypadPress = useCallback((key: string) => {
+    console.log('🔢 Keypad button clicked!', { key, isProcessingDeposit });
+    if (isProcessingDeposit) {
+      console.log('⚠️ Keypad blocked - deposit in progress');
+      return; // Prevent input during operation
+    }
+
+    let newAmount = '';
+    if (key === 'backspace') {
+      newAmount = depositAmount.slice(0, -1);
+    } else if (key === '.') {
+      newAmount = depositAmount.includes('.') ? depositAmount : depositAmount + key;
+    } else {
+      // If current value is '0' and user types a non-decimal digit, replace it
+      if (depositAmount === '0' && key !== '.') {
+        newAmount = key;
+      } else {
+        // For all other cases, just append
+        newAmount = depositAmount + key;
+      }
+    }
+
+    // ✅ NEW: Prevent input that would cause UI overflow (max 18 characters)
+    if (newAmount.length > 18) {
+      console.log('⚠️ Input length limit reached, ignoring keypress');
+      return;
+    }
+
+    // ✅ NEW: Additional check for formatted display length to prevent overflow
+    const formattedLength = formatDepositAmount(newAmount).length;
+    if (formattedLength > 20) {
+      console.log('⚠️ Formatted display length limit reached, ignoring keypress');
+      return;
+    }
+
+    // ✅ NEW: Update both string and BN amounts with validation
+    const { baseUnits, isValid, error } = parseUserInputToTokenBaseUnits(newAmount, selectedToken.decimals);
+    setDepositAmount(newAmount);
+    setDepositAmountBN(baseUnits);
+    setAmountValidationError(isValid ? null : error || null);
+  }, [depositAmount, selectedToken.decimals, formatDepositAmount]);
+
+  const handleMinimumAmount = () => {
+    if (isProcessingDeposit) return; // Prevent changes during operation
+
+    // ✅ NEW: Set both string and BN amounts for $15 minimum
+    const minAmountStr = '15';
+    const { baseUnits } = parseUserInputToTokenBaseUnits(minAmountStr, selectedToken.decimals);
+    setDepositAmount(minAmountStr);
+    setDepositAmountBN(baseUnits);
+    setAmountValidationError(null);
+  };
+
   // Function to get dynamic font size based on amount length
   const getAmountFontSize = useCallback(
     (amount: string): number => {
       const formattedAmount = formatDepositAmount(amount);
       const length = formattedAmount.length;
 
-      if (length <= 6) return 72; // Normal size for short numbers
-      else if (length <= 8) return 60; // Smaller for medium numbers
-      else if (length <= 10) return 48; // Even smaller for longer numbers
-      else return 36; // Very small for very long numbers
+      // More granular font scaling to prevent overflow
+      if (length <= 4) return 72; // Normal size for very short numbers
+      else if (length <= 6) return 64; // Slightly smaller for short numbers
+      else if (length <= 8) return 56; // Medium size for medium numbers
+      else if (length <= 10) return 48; // Smaller for longer numbers
+      else if (length <= 12) return 40; // Even smaller for very long numbers
+      else if (length <= 15) return 32; // Very small for extremely long numbers
+      else return 24; // Minimum size for overflow prevention
     },
     [formatDepositAmount],
   );
@@ -412,7 +350,7 @@ const DepositModal: React.FC<DepositModalProps> = ({
 
     console.log('🔍 MAX button debug:', {
       token: selectedToken.symbol,
-      rawBalance: walletBalances[selectedToken.symbol]?.balance,
+      tokenBalance: getTokenBalance(selectedToken.symbol),
       parsedBalance: balance,
       hasPositiveBalance: balance > 0
     });
@@ -487,11 +425,11 @@ const DepositModal: React.FC<DepositModalProps> = ({
         });
       } else {
         console.log('❌ Adjusted balance is zero or negative after buffer');
-        showToast(`Insufficient ${selectedToken.symbol} balance for fees`, true, false, false);
+        showGlobalToast(`Insufficient ${selectedToken.symbol} balance for fees`, true);
       }
     } else {
       console.log('❌ No balance available for MAX button');
-      showToast(`No ${selectedToken.symbol} balance available`, true, false, false);
+      showGlobalToast(`No ${selectedToken.symbol} balance available`, true);
     }
   };
 
@@ -509,7 +447,7 @@ const DepositModal: React.FC<DepositModalProps> = ({
     console.log('🔍 Percentage button debug:', {
       percentage,
       token: selectedToken.symbol,
-      rawBalance: walletBalances[selectedToken.symbol]?.balance,
+      tokenBalance: getTokenBalance(selectedToken.symbol),
       parsedBalance: balance,
       isUSDC
     });
@@ -584,7 +522,7 @@ const DepositModal: React.FC<DepositModalProps> = ({
     } else {
       console.log('❌ Percentage amount is zero or negative, not updating state');
       // ✅ NEW: Show helpful toast when no balance available
-      showToast(`No ${selectedToken.symbol} balance available`, true, false, false);
+      showGlobalToast(`No ${selectedToken.symbol} balance available`, true);
     }
   };
 
@@ -669,15 +607,6 @@ const DepositModal: React.FC<DepositModalProps> = ({
     const tolerance = 0.01;
     const meetsRequirement = usdValue >= (minRequired - tolerance);
 
-    console.log('🔍 Minimum requirement check:', {
-      depositAmount,
-      usdValue,
-      minRequired,
-      tolerance,
-      threshold: minRequired - tolerance,
-      meetsRequirement
-    });
-
     return meetsRequirement;
   };
 
@@ -686,24 +615,24 @@ const DepositModal: React.FC<DepositModalProps> = ({
     return 15;
   };
 
-  // ✅ NEW: Check if user has sufficient balance using precise BN comparison
+  // ✅ UPDATED: Check if user has sufficient balance using precise BN comparison with Redux state
   const hasSufficientBalance = () => {
     if (depositAmountBN.isZero()) return true;
 
-    const balanceStr = walletBalances[selectedToken.symbol]?.balance || '0';
-    const { baseUnits: balanceBN } = parseUserInputToTokenBaseUnits(balanceStr, selectedToken.decimals);
+    const tokenBalance = getTokenBalance(selectedToken.symbol);
+    const { baseUnits: balanceBN } = parseUserInputToTokenBaseUnits(tokenBalance.balance, selectedToken.decimals);
 
     return depositAmountBN.lte(balanceBN);
   };
 
-  // Get the current wallet balance for selected token
+  // ✅ UPDATED: Get the current wallet balance for selected token from Redux state
   const getCurrentBalance = () => {
-    const balanceStr = walletBalances[selectedToken.symbol]?.balance || '0';
-    const parsedBalance = parseFloat(balanceStr);
+    const tokenBalance = getTokenBalance(selectedToken.symbol);
+    const parsedBalance = parseFloat(tokenBalance.balance);
 
     console.log('🔍 getCurrentBalance debug:', {
       token: selectedToken.symbol,
-      rawBalanceStr: balanceStr,
+      tokenBalance: tokenBalance,
       parsedBalance: parsedBalance,
       isNaN: isNaN(parsedBalance)
     });
@@ -722,8 +651,8 @@ const DepositModal: React.FC<DepositModalProps> = ({
   const navigation = useNavigation();
 
   const handleDeposit = async () => {
-    console.log('💰 DEPOSIT button clicked!', { isProcessingDeposit, toastShowLoading });
-    if (isProcessingDeposit || toastShowLoading) {
+    console.log('💰 DEPOSIT button clicked!', { isProcessingDeposit });
+    if (isProcessingDeposit) {
       console.log('⚠️ Deposit already in progress, ignoring request');
       return; // Prevent multiple simultaneous deposits
     }
@@ -731,13 +660,13 @@ const DepositModal: React.FC<DepositModalProps> = ({
     // ✅ NEW: Enhanced validation using BN amounts
     if (amountValidationError) {
       console.log('❌ Validation failed: Invalid amount format:', amountValidationError);
-      showToast(amountValidationError, true, false, false);
+      showGlobalToast(amountValidationError, true);
       return;
     }
 
     if (depositAmountBN.isZero()) {
       console.log('❌ Validation failed: Amount is zero');
-      showToast('Please enter a valid amount', true, false, false);
+      showGlobalToast('Please enter a valid amount', true);
       return;
     }
 
@@ -748,16 +677,14 @@ const DepositModal: React.FC<DepositModalProps> = ({
       console.log('❌ Validation failed: Amount below minimum requirement');
 
       const minAmount = getMinimumUsdRequired();
-      showToast(`Minimum deposit amount is $${minAmount}.00 USD`, true, false, false);
+      showGlobalToast(`Minimum deposit amount is $${minAmount}.00 USD`, true);
       return;
     }
-
-    // ✅ REMOVED: Price validation - not needed, proceed directly with deposit
 
     // Check if user has sufficient balance
     if (!hasSufficientBalance()) {
       console.log('❌ Validation failed: Insufficient balance');
-      showToast(`Insufficient balance. You have ${getCurrentBalance().toFixed(6)} ${selectedToken.symbol}`, true, false, false);
+      showGlobalToast(`Insufficient balance. You have ${getCurrentBalance().toFixed(6)} ${selectedToken.symbol}`, true);
       return;
     }
 
@@ -765,21 +692,7 @@ const DepositModal: React.FC<DepositModalProps> = ({
     const messages = getOperationMessages('deposit');
 
     try {
-      // Suppress global TransactionNotification during deposit flow
-      dispatch(clearNotification());
-      dispatch(suppressTransactionNotifications());
       console.log('🚀 Starting deposit process...');
-
-      // Show loading toast
-      hideToast();
-      safeSetTimeout(() => {
-        if (isMountedRef.current) {
-          showToast(messages.processing, false, true, false);
-          console.log('📱 Loading toast should be visible now');
-        }
-      }, 100);
-
-      console.log('🔄 Calling onDeposit function...');
 
       // ✅ NEW: Pass BN amount for USDC, string amount for other tokens
       const isUSDC = selectedToken.symbol === 'USDC';
@@ -802,49 +715,41 @@ const DepositModal: React.FC<DepositModalProps> = ({
       }
 
       if (success === true) {
-        console.log('✅ SUCCESS PATH: Showing success immediately');
+        console.log('✅ SUCCESS PATH: Deposit successful');
 
         // Close modal and navigate first so toast is not occluded by Modal
-        hideToast();
         safeSetTimeout(() => {
           if (isMountedRef.current) {
-            console.log('🏠 Closing modal immediately and navigating home');
+            console.log('🏠 Closing modal immediately');
             handleClose();
-            // Navigate back to wallet screen after successful deposit
-            navigation.dispatch(
-              CommonActions.navigate({
-                name: 'MainTabs',
-                params: {
-                  screen: 'Home',
-                },
-              })
-            );
+            // Only navigate if we're not already on Home screen
+            const currentState = navigation.getState();
+            const currentRoute = currentState?.routes?.[currentState?.index || 0];
+            const isOnHomeScreen = currentRoute?.name === 'MainTabs' &&
+              (currentRoute?.params as any)?.screen === 'Home';
+
+            if (!isOnHomeScreen) {
+              console.log('🏠 Navigating back to Home screen after successful deposit');
+              navigation.dispatch(
+                CommonActions.navigate({
+                  name: 'MainTabs',
+                  params: {
+                    screen: 'Home',
+                  },
+                })
+              );
+            } else {
+              console.log('🏠 Already on Home screen, no navigation needed');
+            }
           }
         }, 200);
 
-        // Show global success toast after closing modal (do NOT guard on isMounted)
+        // Show global success toast after closing modal - only once after completion
         setTimeout(() => {
           console.log('🎉 Displaying GLOBAL success toast');
-          showGlobalToast(messages.success, false, true);
         }, 400);
-
-        // Re-enable TransactionNotification shortly after showing success toast
-        safeSetTimeout(() => {
-          dispatch(enableTransactionNotifications());
-        }, 1000);
       } else {
-        console.log('❌ FAILURE PATH: success value is not true, value:', success);
-        hideToast();
-        safeSetTimeout(() => {
-          if (isMountedRef.current) {
-            console.log('🚨 Displaying failure toast');
-            showToast(messages.failed, true, false, false);
-          }
-        }, 200);
-        // Re-enable notifications after showing failure toast
-        safeSetTimeout(() => {
-          dispatch(enableTransactionNotifications());
-        }, 1000);
+        console.log('❌ FAILURE PATH: Deposit failed, value:', success);
       }
     } catch (error) {
       console.error('❌ EXCEPTION PATH: Deposit error in modal:', error);
@@ -854,19 +759,10 @@ const DepositModal: React.FC<DepositModalProps> = ({
         return;
       }
 
-      // Show parsed error
-      hideToast();
-      safeSetTimeout(() => {
-        if (isMountedRef.current) {
-          const errorMessage = parseSimulationError(error, 'deposit');
-          console.log('🎯 Parsed error message:', errorMessage);
-          showToast(errorMessage, true, false, false);
-        }
-      }, 200);
-      // Re-enable notifications after error toast
-      safeSetTimeout(() => {
-        dispatch(enableTransactionNotifications());
-      }, 1000);
+      // Show parsed error using global toast - only once after error
+      const errorMessage = parseSimulationError(error, 'deposit');
+      console.log('🎯 Parsed error message:', errorMessage);
+      showGlobalToast(errorMessage, true);
     }
   };
 
@@ -878,7 +774,6 @@ const DepositModal: React.FC<DepositModalProps> = ({
     }
 
     setDepositAmount('');
-    hideToast();
 
     // ✅ NEW: Clear deposit flow state when modal closes
     if (clearDepositState) {
@@ -902,7 +797,7 @@ const DepositModal: React.FC<DepositModalProps> = ({
             <TouchableOpacity onPress={handleClose} style={styles.backButton}>
               <Text style={styles.backButtonText}>←</Text>
             </TouchableOpacity>
-            <Text style={styles.headerTitle}>Deposit Into Pluto Perps</Text>
+            <Text style={styles.headerTitle}>Deposit Into Perps</Text>
             <View style={{ width: 40 }} />
           </View>
 
@@ -932,7 +827,7 @@ const DepositModal: React.FC<DepositModalProps> = ({
 
             {/* Balance Display */}
             <Text style={styles.balanceText}>
-              Balance: {walletBalances[selectedToken.symbol]?.balance || '0.00 ' + selectedToken.symbol}
+              Balance: {getTokenBalance(selectedToken.symbol).balance || '0.00'} {selectedToken.symbol}
             </Text>
 
             {/* Token Selector */}
@@ -949,8 +844,32 @@ const DepositModal: React.FC<DepositModalProps> = ({
               <Text style={styles.tokenSelectorText}>
                 {selectedToken.symbol}
               </Text>
-              <Text style={styles.dropdownIcon}>▼</Text>
+              <FontAwesome name="chevron-down" size={10} color={COLORS.white} />
             </TouchableOpacity>
+          </View>
+
+          {/* Slider above keypad (relative layout) */}
+          <View style={styles.sliderContainer}>
+            <View style={styles.swipeContainer}>
+              <SwipeToConfirmSlider
+                onSwipeComplete={handleDeposit}
+                disabled={isProcessingDeposit || isLoadingTokenPrice || !isDriftServiceReady || !depositAmount || !meetsMinimumRequirement() || !hasSufficientBalance()}
+                loading={isProcessingDeposit}
+                text={
+                  !depositAmount ? 
+                    (!hasUserAccount ? 'Swipe to Create & Deposit' : 'Swipe to Deposit') :
+                  !hasSufficientBalance() ? 
+                    'Insufficient Balance' :
+                  !meetsMinimumRequirement() ? 
+                    'Minimum $15 Required' :
+                    (!hasUserAccount ? 'Swipe to Create & Deposit' : 'Swipe to Deposit')
+                }
+                completedText="Processing Deposit..."
+                resultMsg={depositStateDescription || ''}
+                errorMsg={''}
+                rollingStatuses={['Processing', 'Deposit in Progress', 'Finalising']}
+              />
+            </View>
           </View>
 
           {/* Enhanced Numeric Keypad */}
@@ -1044,88 +963,6 @@ const DepositModal: React.FC<DepositModalProps> = ({
               </TouchableOpacity>
             </View>
           </View>
-
-          {/* Action Button with Curve Effect */}
-          <View style={styles.bottomSection}>
-            <View style={styles.actionContainer}>
-              {!hasUserAccount && (
-                <Text style={styles.feeNotice}>
-                  ~0.035 SOL reclaimable deposit needed for account creation
-                </Text>
-              )}
-
-              {!hasSufficientBalance() && depositAmount ? (
-                <TouchableOpacity
-                  style={[styles.minimumButton, { opacity: 0.7 }]}
-                  disabled={true}
-                >
-                  <Text style={styles.minimumButtonText}>
-                    Insufficient Balance
-                  </Text>
-                </TouchableOpacity>
-              ) : !meetsMinimumRequirement() && depositAmount ? (
-                <TouchableOpacity
-                  style={styles.minimumButton}
-                  onPress={() => {
-                    // Set amount that meets the minimum requirement
-                    const price = getCurrentTokenPrice(selectedToken);
-                    if (price > 0) {
-                      const targetUsd = getMinimumUsdRequired();
-                      const amountForTargetUsd = (targetUsd / price).toFixed(6);
-                      setDepositAmount(amountForTargetUsd);
-                    }
-                  }}
-                >
-                  <Text style={styles.minimumButtonText}>
-                    Minimum $15.00
-                  </Text>
-                </TouchableOpacity>
-              ) : (
-                <UnifiedButton
-                  variant={ButtonVariant.MINIMAL}
-                  title={!hasUserAccount ? `Create Account & Deposit` : `Deposit`}
-                  onPress={handleDeposit}
-                  disabled={isProcessingDeposit || toastShowLoading || isLoadingTokenPrice || !isDriftServiceReady || !depositAmount || !meetsMinimumRequirement() || !hasSufficientBalance()}
-                  loading={isProcessingDeposit || toastShowLoading}
-                  loadingTextColor={COLORS.backgroundHomeScreen}
-                  loadingText={isLoadingTokenPrice ? 'Loading Price...' : !isDriftServiceReady ? 'Initializing Service...' : depositStateDescription || 'Processing deposit...'}
-                  useShimmerText={false}
-                  style={styles.depositActionButton}
-                  textStyle={{ color: COLORS.backgroundHomeScreen }}
-                  gradientColors={['#63D4FF', '#63D4FF']}
-                  stateMachine={true}
-                  customStates={depositStates}
-                  animationConfig={{
-                    enableStateMachine: true,
-                    textTransitions: true,
-                    buttonPulse: true,
-                    scaleOnPress: true
-                  }}
-                  hapticFeedback={true}
-                />
-              )}
-            </View>
-          </View>
-        </View>
-
-        {/* Custom Toast - Positioned inside Modal with high z-index */}
-        <View style={{
-          position: 'absolute',
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          zIndex: Z_INDEX_LAYERS.TOAST_NOTIFICATIONS,
-          pointerEvents: toastVisible ? 'auto' : 'none', // Allow interaction when toast is visible
-        }}>
-          <CustomToast
-            isVisible={toastVisible}
-            message={toastMessage}
-            isError={toastIsError}
-            isSuccess={toastIsSuccess}
-            onHide={hideToast}
-            autoHide={!toastShowLoading} // Don't auto-hide when loading
-          />
         </View>
       </View>
     </Modal>

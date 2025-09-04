@@ -25,7 +25,20 @@ export function useAuth() {
   const {auth: authConfig} = useCustomization();
   const selectedProvider = authConfig.provider;
   const dispatch = useDispatch();
-  const navigation = useAppNavigation();
+  
+  // ✅ ENHANCED: Safely get navigation with fallback to avoid navigation context errors
+  let navigation: any = null;
+  try {
+    navigation = useAppNavigation();
+  } catch (navError) {
+    console.warn('[useAuth] Navigation context not available, using fallback:', navError);
+    // Create a safe navigation fallback that doesn't throw errors
+    navigation = {
+      reset: () => console.log('[useAuth] Navigation reset called but navigation unavailable'),
+      navigate: () => console.log('[useAuth] Navigation navigate called but navigation unavailable')
+    };
+  }
+  
   const authState = useAppSelector(state => state.auth);
   const analytics = useAnalytics();
 
@@ -45,14 +58,79 @@ export function useAuth() {
         return;
       }
 
-      // Safe to perform navigation reset
-      navigation.reset({
-        index: 0,
-        routes: [{ name: 'IntroScreen' }],
-      });
-      console.log('[useAuth] Navigation reset to IntroScreen completed');
+      // ✅ ENHANCED: Safe navigation reset with proper readiness check
+      if (navigation && typeof navigation.reset === 'function') {
+        // Wait for navigation to be ready before attempting reset
+        const isNavigationReady = (navigation as any)?.isReady?.() !== false;
+        
+        if (!isNavigationReady) {
+          console.log('[useAuth] Navigation not ready, waiting...');
+          // Wait up to 2 seconds for navigation to be ready
+          let attempts = 0;
+          while (!(navigation as any)?.isReady?.() && attempts < 20) {
+            await new Promise(resolve => setTimeout(resolve, 100));
+            attempts++;
+          }
+        }
+
+        if ((navigation as any)?.isReady?.() !== false) {
+          try {
+            // ✅ SAFETY: Check if LoginOptions exists before navigating
+            const currentState = navigation.getState?.();
+            const hasLoginOptions = currentState?.routeNames?.includes('LoginOptions') || 
+                                  currentState?.routes?.some((route: any) => route.name === 'LoginOptions');
+            
+            if (hasLoginOptions) {
+              console.log('[useAuth] LoginOptions route available, navigating safely');
+              navigation.navigate('LoginOptions');
+              
+              // Small delay to allow the transition to start, then reset stack
+              setTimeout(() => {
+                try {
+                  if ((navigation as any)?.isReady?.() !== false) {
+                    navigation.reset({
+                      index: 0,
+                      routes: [{ name: 'LoginOptions' }],
+                    });
+                    console.log('[useAuth] Smooth navigation to LoginOptions completed');
+                  }
+                } catch (resetError) {
+                  console.warn('[useAuth] Navigation reset failed, but navigate already called:', resetError);
+                }
+              }, 200);
+            } else {
+              // LoginOptions not available, try IntroScreen as fallback
+              console.log('[useAuth] LoginOptions not available, using IntroScreen fallback');
+              try {
+                navigation.reset({
+                  index: 0,
+                  routes: [{ name: 'IntroScreen' }],
+                });
+                console.log('[useAuth] Fallback navigation to IntroScreen successful');
+              } catch (introError) {
+                console.warn('[useAuth] IntroScreen fallback failed, trying navigate only:', introError);
+                navigation.navigate('IntroScreen');
+              }
+            }
+          } catch (navError) {
+            console.warn('[useAuth] Navigation error:', navError);
+            // Final fallback: try to navigate to any available screen
+            try {
+              navigation.navigate('IntroScreen');
+              console.log('[useAuth] Final fallback navigation to IntroScreen');
+            } catch (fallbackError) {
+              console.error('[useAuth] All navigation attempts failed:', fallbackError);
+            }
+          }
+        } else {
+          console.log('[useAuth] Navigation still not ready after waiting');
+        }
+      } else {
+        console.log('[useAuth] Navigation unavailable, skipping reset');
+      }
     } catch (navError) {
-      console.error('[useAuth] Error during conditional navigation:', navError);
+      console.warn('[useAuth] Navigation error handled gracefully:', navError);
+      // Don't throw the error, just log it and continue
     }
   }, [navigation]);
 
@@ -153,6 +231,7 @@ export function useAuth() {
       monitorSolanaWallet,
       user,
       solanaWallet,
+      isReady,
     } = usePrivyWalletLogic();
     
     // Get the direct Privy OAuth login hook
@@ -225,59 +304,9 @@ export function useAuth() {
           onWalletConnected: async info => {
             console.log('[useAuth] Wallet connected:', info);
             
-            try {
-              // STEP 1: Create or get user in database FIRST
-              console.log('[useAuth] Creating user in database...');
-              const userData = await handleUserCreation(info.address, 'privy', 'google');
-              
-              if (!userData) {
-                throw new Error('Failed to create user in database');
-              }
-              
-              console.log('[useAuth] User created successfully:', userData.username);
-              
-              // STEP 2: Dispatch login success to update Redux state
-              dispatch(loginSuccess({
-                provider: 'privy', 
-                address: info.address,
-                username: userData.username,
-                profilePicUrl: userData.profilePicUrl,
-                description: userData.description,
-              }));
-              
-              // STEP 3: Now that user exists in DB, process pending referral codes
-              console.log('[useAuth] Processing pending referral codes...');
-              await processPendingReferral(info.address);
-              
-              // STEP 4: Track analytics after successful completion
-              analytics.trackLoginSuccess({
-                provider: 'privy',
-                login_method: 'google',
-                wallet_address: info.address,
-                duration_ms: Date.now() - startTime,
-              });
-
-              analytics.trackWalletConnected({
-                provider: 'privy',
-                wallet_address: info.address,
-                login_method: 'google',
-              });
-
-              // Identify user with wallet address
-              analytics.identifyUser(info.address, {
-                provider: 'privy',
-                login_method: 'google',
-                username: userData.username,
-                wallet_address: info.address,
-              });
-              
-              // STEP 5: Navigate to main app
-              navigation.navigate('MainTabs');
-            } catch (error) {
-              console.error('[useAuth] Error in wallet connection flow:', error);
-              // Still allow login even if referral processing fails
-              navigation.navigate('MainTabs');
-            }
+            // ✅ CLEAN: Simply handle wallet connection 
+            // Analytics are handled by LoginScreen to avoid duplicates
+            console.log('[useAuth] Google wallet connected, LoginScreen will handle analytics');
           },
         });
       } catch (error) {
@@ -349,59 +378,9 @@ export function useAuth() {
           onWalletConnected: async info => {
             console.log('[useAuth] Wallet connected:', info);
             
-            try {
-              // STEP 1: Create or get user in database FIRST
-              console.log('[useAuth] Creating user in database...');
-              const userData = await handleUserCreation(info.address, 'privy', 'apple');
-              
-              if (!userData) {
-                throw new Error('Failed to create user in database');
-              }
-              
-              console.log('[useAuth] User created successfully:', userData.username);
-              
-              // STEP 2: Dispatch login success to update Redux state
-              dispatch(loginSuccess({
-                provider: 'privy', 
-                address: info.address,
-                username: userData.username,
-                profilePicUrl: userData.profilePicUrl,
-                description: userData.description,
-              }));
-              
-              // STEP 3: Now that user exists in DB, process pending referral codes
-              console.log('[useAuth] Processing pending referral codes...');
-              await processPendingReferral(info.address);
-              
-              // STEP 4: Track analytics after successful completion
-              analytics.trackLoginSuccess({
-                provider: 'privy',
-                login_method: 'apple',
-                wallet_address: info.address,
-                duration_ms: Date.now() - startTime,
-              });
-
-              analytics.trackWalletConnected({
-                provider: 'privy',
-                wallet_address: info.address,
-                login_method: 'apple',
-              });
-
-              // Identify user with wallet address
-              analytics.identifyUser(info.address, {
-                provider: 'privy',
-                login_method: 'apple',
-                username: userData.username,
-                wallet_address: info.address,
-              });
-              
-              // STEP 5: Navigate to main app
-              navigation.navigate('MainTabs');
-            } catch (error) {
-              console.error('[useAuth] Error in wallet connection flow:', error);
-              // Still allow login even if referral processing fails
-              navigation.navigate('MainTabs');
-            }
+            // ✅ CLEAN: Apple wallet connected
+            // Analytics are handled by LoginScreen to avoid duplicates
+            console.log('[useAuth] Apple wallet connected, LoginScreen will handle analytics');
           },
         });
       } catch (error) {
@@ -470,59 +449,9 @@ export function useAuth() {
           onWalletConnected: async info => {
             console.log('[useAuth] Wallet connected successfully:', info);
             
-            try {
-              // STEP 1: Create or get user in database FIRST
-              console.log('[useAuth] Creating user in database...');
-              const userData = await handleUserCreation(info.address, 'privy', 'email');
-              
-              if (!userData) {
-                throw new Error('Failed to create user in database');
-              }
-              
-              console.log('[useAuth] User created successfully:', userData.username);
-              
-              // STEP 2: Dispatch login success to update Redux state
-              dispatch(loginSuccess({
-                provider: 'privy', 
-                address: info.address,
-                username: userData.username,
-                profilePicUrl: userData.profilePicUrl,
-                description: userData.description,
-              }));
-              
-              // STEP 3: Now that user exists in DB, process pending referral codes
-              console.log('[useAuth] Processing pending referral codes...');
-              await processPendingReferral(info.address);
-              
-              // STEP 4: Track analytics after successful completion
-              analytics.trackLoginSuccess({
-                provider: 'privy',
-                login_method: 'email',
-                wallet_address: info.address,
-                duration_ms: Date.now() - startTime,
-              });
-
-              analytics.trackWalletConnected({
-                provider: 'privy',
-                wallet_address: info.address,
-                login_method: 'email',
-              });
-
-              // Identify user with wallet address
-              analytics.identifyUser(info.address, {
-                provider: 'privy',
-                login_method: 'email',
-                username: userData.username,
-                wallet_address: info.address,
-              });
-              
-              // STEP 5: Navigate to main app
-              navigation.navigate('MainTabs');
-            } catch (error) {
-              console.error('[useAuth] Error in wallet connection flow:', error);
-              // Still allow login even if referral processing fails
-              navigation.navigate('MainTabs');
-            }
+            // ✅ CLEAN: Email wallet connected
+            // Analytics are handled by LoginScreen to avoid duplicates
+            console.log('[useAuth] Email wallet connected, LoginScreen will handle analytics');
           },
         });
       } catch (error) {
@@ -543,6 +472,22 @@ export function useAuth() {
     const logout = useCallback(async () => {
       console.log('[useAuth] Attempting Privy logout...');
       
+      // ✅ SAFETY: Prevent logout during active login process
+      const lastLoginTime = await AsyncStorage.getItem('lastLoginTime');
+      const now = Date.now();
+      if (lastLoginTime && (now - parseInt(lastLoginTime)) < 5000) {
+        console.log('[useAuth] Logout prevented - login process active (last login:', parseInt(lastLoginTime), 'ms ago)');
+        return;
+      }
+      
+      // ✅ DEBOUNCE: Prevent rapid logout/login cycles
+      const lastLogoutTime = await AsyncStorage.getItem('lastLogoutTime');
+      if (lastLogoutTime && (now - parseInt(lastLogoutTime)) < 2000) {
+        console.log('[useAuth] Logout debounced - too soon after previous logout');
+        return;
+      }
+      await AsyncStorage.setItem('lastLogoutTime', now.toString());
+      
       // Track logout event
       analytics.trackLogout({
         provider: 'privy',
@@ -550,29 +495,38 @@ export function useAuth() {
       });
       
       try {
-        // Wrap the SDK call in a try/catch
+        // ✅ CLEAN: Skip orchestrator reset - using simple approach
+        
+        // SDK logout (graceful failure)
         try {
           await handlePrivyLogout(() => {});
           console.log('[useAuth] Privy SDK logout successful.');
         } catch (sdkError) {
           console.error('[useAuth] Error during Privy SDK logout (continuing anyway):', sdkError);
-          // Continue with Redux state cleanup even if SDK logout fails
+          // Continue with cleanup even if SDK logout fails
         }
         
-        // Reset PostHog user identification
+        // Analytics cleanup
         analytics.resetUser();
         
-        // Always clean up Redux state
+        // Redux state cleanup
         console.log('[useAuth] Dispatching logoutSuccess.');
         dispatch(logoutSuccess());
         console.log('[useAuth] Redux logout dispatched. Resetting navigation.');
         
-        // Use setTimeout to allow React to process state changes before navigation
-        setTimeout(async () => {
-          await navigateAfterLogout();
-        }, 50);
+        // Small delay to let state settle before navigation
+        await new Promise(resolve => setTimeout(resolve, 100));
+        
+        // Navigate immediately for smoother transition
+        await navigateAfterLogout();
       } catch (error) {
         console.error('[useAuth] Error during Privy logout:', error);
+        // Ensure navigation happens even if cleanup fails
+        try {
+          await navigateAfterLogout();
+        } catch (navError) {
+          console.error('[useAuth] Navigation after logout failed:', navError);
+        }
       }
     }, [handlePrivyLogout, dispatch, navigation, analytics, storedAddress]);
 
@@ -585,6 +539,7 @@ export function useAuth() {
       user,
       solanaWallet, // Keep for backward compatibility
       wallet: standardWallet, // Add standardized wallet
+      isReady, // Add Privy ready state
     };
   }
 
@@ -628,21 +583,26 @@ export function useAuth() {
       });
       
       try {
-        // For MWA, just clean up Redux state since there's no SDK to log out from
-        console.log('[useAuth] Dispatching logoutSuccess for MWA.');
+        // ✅ CLEAN: Skip orchestrator reset - using simple approach
         
-        // Reset PostHog user identification
+        // Analytics cleanup
         analytics.resetUser();
         
+        // Redux state cleanup
+        console.log('[useAuth] Dispatching logoutSuccess for MWA.');
         dispatch(logoutSuccess());
         console.log('[useAuth] Redux logout dispatched for MWA. Resetting navigation.');
         
-        // Use setTimeout to allow React to process state changes before navigation
-        setTimeout(async () => {
-          await navigateAfterLogout();
-        }, 50);
+        // Navigate immediately for smoother transition
+        await navigateAfterLogout();
       } catch (error) {
         console.error('[useAuth] Error during MWA logout dispatch:', error);
+        // Ensure navigation happens even if cleanup fails
+        try {
+          await navigateAfterLogout();
+        } catch (navError) {
+          console.error('[useAuth] Navigation after MWA logout failed:', navError);
+        }
       }
     }, [dispatch, navigation, analytics, storedAddress]);
 
@@ -664,15 +624,24 @@ export function useAuth() {
       wallet_address: storedAddress || undefined,
     });
     
-    // Reset PostHog user identification
-    analytics.resetUser();
-    
-    // Still dispatch logout action to ensure clean state
-    dispatch(logoutSuccess());
-    // Navigate to intro screen for safety
-    setTimeout(async () => {
+    try {
+      // Analytics cleanup
+      analytics.resetUser();
+      
+      // Redux state cleanup
+      dispatch(logoutSuccess());
+      
+      // Navigate to intro screen for safety
       await navigateAfterLogout();
-    }, 50);
+    } catch (error) {
+      console.error('[useAuth] Error during safe logout:', error);
+      // Ensure navigation happens even if cleanup fails
+      try {
+        await navigateAfterLogout();
+      } catch (navError) {
+        console.error('[useAuth] Navigation after safe logout failed:', navError);
+      }
+    }
   };
   
   // Create a complete empty interface with all methods that

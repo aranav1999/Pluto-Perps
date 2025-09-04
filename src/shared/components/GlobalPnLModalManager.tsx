@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { useAppSelector, useAppDispatch } from '@/shared/hooks/useReduxHooks';
 import { selectPnLModalState, selectShouldShowPnLModalForWallet, hidePnLModal } from '@/shared/state/perpsPositions';
 import { PnLSummaryModal } from '@/screens/Home/components/PnLSummaryModal';
+import { useBalanceRefresh } from '@/shared/hooks/useBalanceRefresh';
 
 /**
  * ✅ SOLUTION: Global PnL Modal Manager
@@ -30,16 +31,28 @@ export const GlobalPnLModalManager: React.FC<GlobalPnLModalManagerProps> = ({
   const dispatch = useAppDispatch();
   const walletAddress = useAppSelector((state) => state.auth.address);
   const pnlModalState = useAppSelector(selectPnLModalState);
-  const shouldShowPnLModal = useAppSelector(state => 
+  const shouldShowPnLModal = useAppSelector(state =>
     walletAddress ? selectShouldShowPnLModalForWallet(state, walletAddress) : false
   );
+  const { refreshPerpBalanceOnly } = useBalanceRefresh();
+  const lastRefreshTimestampRef = useRef<number | null>(null);
 
   const handlePnLModalClose = () => {
-    if (walletAddress) {
-      dispatch(hidePnLModal({ walletAddress }));
-      console.log('🎯 GlobalPnLModalManager: PnL modal closed by user via Redux action');
-    }
+    dispatch(hidePnLModal());
+    console.log('🎯 GlobalPnLModalManager: PnL modal closed by user via Redux action');
   };
+
+  // When realized PnL modal appears (position truly closed), refresh perp balance
+  useEffect(() => {
+    if (!shouldShowPnLModal) return;
+    const ts = pnlModalState?.timestamp || null;
+    const isRealized = pnlModalState?.isRealizedPnL === true;
+    if (isRealized && ts && ts !== lastRefreshTimestampRef.current) {
+      lastRefreshTimestampRef.current = ts;
+      // Fire and forget; internal coordinator debounces and we don't block UI
+      refreshPerpBalanceOnly().catch(() => { });
+    }
+  }, [shouldShowPnLModal, pnlModalState?.timestamp, pnlModalState?.isRealizedPnL, refreshPerpBalanceOnly]);
 
   return (
     <PnLSummaryModal

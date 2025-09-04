@@ -9,7 +9,7 @@ interface WalletCustomizationResponse {
   message?: string;
 }
 
-import { SERVER_URL } from '@env';
+import { FinalAuthApiService } from './finalAuthApiService';
 
 export const walletCustomizationService = {
   /**
@@ -17,20 +17,10 @@ export const walletCustomizationService = {
    */
   async getWalletCustomization(walletAddress: string): Promise<WalletCustomization> {
     try {
-      console.log('Fetching wallet customization from:', `${SERVER_URL}/api/wallet/customization/${walletAddress}`);
+      console.log('Fetching wallet customization for:', walletAddress.substring(0, 8) + '...');
       
-      const response = await fetch(`${SERVER_URL}/api/wallet/customization/${walletAddress}`, {
-        method: 'GET',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-      });
-      
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
-      }
-      
-      const data: WalletCustomizationResponse = await response.json();
+      const response = await FinalAuthApiService.get(`/api/wallet/customization/${walletAddress}`);
+      const data: WalletCustomizationResponse = response.data;
       
       if (data.success) {
         return data.data;
@@ -39,10 +29,10 @@ export const walletCustomizationService = {
       }
     } catch (error) {
       console.error('Error fetching wallet customization:', error);
-      // Return default values on error
+      // Return default values on error, let hook handle emoji assignment
       return {
         walletName: 'My Wallet',
-        walletEmoji: '😀',
+        walletEmoji: '',
       };
     }
   },
@@ -56,26 +46,16 @@ export const walletCustomizationService = {
     walletEmoji: string
   ): Promise<WalletCustomization> {
     try {
-      console.log('Saving wallet customization to:', `${SERVER_URL}/api/wallet/customization`);
+      console.log('Saving wallet customization for:', walletAddress.substring(0, 8) + '...');
       console.log('Payload:', { walletAddress, walletName, walletEmoji });
       
-      const response = await fetch(`${SERVER_URL}/api/wallet/customization`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          walletAddress,
-          walletName,
-          walletEmoji,
-        }),
+      const response = await FinalAuthApiService.post('/api/wallet/customization', {
+        walletAddress,
+        walletName,
+        walletEmoji,
       });
 
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
-      }
-
-      const data: WalletCustomizationResponse = await response.json();
+      const data: WalletCustomizationResponse = response.data;
       
       if (data.success) {
         return data.data;

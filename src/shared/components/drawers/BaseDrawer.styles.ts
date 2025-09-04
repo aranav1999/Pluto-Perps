@@ -49,7 +49,7 @@ export const styles = StyleSheet.create({
   draggableHeader: {
     paddingTop: 4,
     paddingBottom: 8,
-    paddingHorizontal: 24,
+    paddingHorizontal: 16,
     borderTopLeftRadius: DRAWER_CONFIG.BORDER_RADIUS,
     borderTopRightRadius: DRAWER_CONFIG.BORDER_RADIUS,
     backgroundColor: COLORS.drawerBg,
@@ -101,7 +101,7 @@ export const styles = StyleSheet.create({
   // Scrollable content
   scrollContent: {
     flex: 1,
-    paddingHorizontal: 24,
+    paddingHorizontal: 16,
     paddingTop: 12,
     paddingBottom: Platform.OS === 'ios' ? 34 : 20,
   },

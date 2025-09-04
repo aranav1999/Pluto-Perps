@@ -9,10 +9,11 @@ import {
   selectHasUserAccountByWallet
 } from '@/shared/state/perpsPositions/selectors';
 import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
-import { positionPollingManager } from '@/shared/services/positionPollingManager';
-import { updateOrderTimestamp, invalidatePositionsCache } from '@/shared/state/perpsPositions/reducer';
+// ✅ SIMPLIFIED: TPSL orders now managed through Redux cache
+import { invalidatePositionsCache } from '@/shared/state/perpsPositions/reducer';
 import { useAppDispatch } from '@/shared/hooks/useReduxHooks';
 import { useAnalytics } from '@/shared/services/analyticsService';
+import { store } from '@/shared/state/store';
 
 interface OrderDetails {
   feeTier: string;
@@ -119,19 +120,25 @@ export const usePerpsOrders = (
 
     try {
       setIsLoadingOrders(true);
-      console.log(`🔍 Fetching perp orders for user...`);
+      console.log(`🔍 Fetching perp orders from Redux cache...`);
 
-      // Fetch perp orders from the Data API (since we're in perps screen)
-      const ordersData = await activeDriftService.getUserOrdersFromApi('perp');
-
-      // Parse the orders array from response
+      // ✅ NEW: Use Redux cached TPSL orders instead of direct API call
+      if (!walletAddress) {
+        throw new Error('Wallet address not available');
+      }
+      
+      const { fetchTPSLOrders } = require('@/shared/state/perpsPositions');
+      const resultAction = await (store.dispatch as any)(fetchTPSLOrders({ 
+        walletAddress, 
+        forceRefresh: false // Use cache if available
+      }));
+      
       let allOrders = [];
-      if (ordersData && ordersData.orders) {
-        allOrders = ordersData.orders;
-      } else if (ordersData && Array.isArray(ordersData)) {
-        allOrders = ordersData;
+      if (resultAction.type?.includes('fulfilled')) {
+        allOrders = resultAction.payload?.orders || [];
+        console.log(`✅ Got ${allOrders.length} orders from cache for orders screen`);
       } else {
-        console.log('⚠️ No orders found in response');
+        console.log('⚠️ No orders found in cache');
         allOrders = [];
       }
 
@@ -313,8 +320,29 @@ export const usePerpsOrders = (
     // ✅ ANALYTICS: Track order execution time (re-render safe - only fires on button press)
     const orderStartTime = Date.now();
     
-    // Get the single drift service instance
-    const effectiveDriftService = getActiveDriftService();
+    // ✅ CRITICAL OPERATION COORDINATION: Start critical operation mode to defer background processing
+    const { criticalOperationCoordinator } = require('@/shared/services/criticalOperationCoordinator');
+    const operationId = `order_${Date.now()}_${Math.random().toString(36).substring(7)}`;
+    
+    if (!walletAddress) {
+      return { success: false, message: 'Wallet address not available.' };
+    }
+    
+    try {
+      criticalOperationCoordinator.startCriticalOperation(
+        operationId,
+        'order_placement',
+        walletAddress,
+        {
+          leverage,
+          explicitIsLong,
+          selectedMarket: selectedMarket?.ticker_id,
+          amount: parseFloat(amount)
+        }
+      );
+    
+      // Get the single drift service instance
+      const effectiveDriftService = getActiveDriftService();
     
     // Detailed debugging for service readiness
     console.log('🔍 handlePlaceOrder called with detailed state:', {
@@ -370,42 +398,21 @@ export const usePerpsOrders = (
       // Determine order direction based on explicitIsLong parameter or current state
       const isLong = explicitIsLong !== undefined ? explicitIsLong : isLongOrder;
       const direction = isLong ? PositionDirection.LONG : PositionDirection.SHORT;
-      
-      // Use real-time price from chart/WebSocket, fallback to market data if not available
-      const marketPrice = currentPrice || parseFloat(selectedMarket.last_price);
-      
-      console.log(`🚀 Placing ${isLong ? 'LONG' : 'SHORT'} order:`, {
-        marketIndex,
-        collateralAmount: orderAmount,
-        leverage: orderLeverage,
-        marketPrice,
-        isLong,
-        explicitIsLong,
-        currentIsLongOrder: isLongOrder
-      });
 
       // Calculate the notional value for perpetual futures
       // For perpetual futures: orderAmount is the margin/collateral
       // Total notional value = margin × leverage
       const notionalValue = orderAmount * orderLeverage;
 
-      console.log('📊 Order calculations:', {
-        collateralAmount: orderAmount,
-        leverage: orderLeverage,
-        notionalValueUsd: notionalValue,
-        marketPrice,
-        direction: direction.toString()
-      });
-
       // Place the order using Swift API with notional value in USD
       // Add retry logic for network failures
       let orderResult = null;
-      let retryAttempt = 0;
+      let retryAttempt = 0; // Declare retryAttempt here for broader scope
       const maxRetries = 2;
       
       while (retryAttempt <= maxRetries) {
         try {
-          orderResult = await effectiveDriftService.placeSwiftMarketOrder(
+          orderResult = await effectiveDriftService.placeMarketOrder(
             marketIndex,
             direction,
             notionalValue, // Pass notional value in USD
@@ -433,31 +440,19 @@ export const usePerpsOrders = (
       console.log('📊 Order placement result:', orderResult);
 
       if (orderResult) {
-        console.log('✅ Order placed successfully via Swift API');
-        
-        // ✅ NEW: Start order verification polling to detect when position is created
         if (walletAddress) {
           console.log('🔄 Starting order verification polling...');
-          
-          // Update order timestamp in Redux for tracking
-          dispatch(updateOrderTimestamp({ 
-            walletAddress, 
-            timestamp: Date.now() 
-          }));
+                    
+          // ✅ SIMPLIFIED: No need for complex order timestamp tracking
 
           // ✅ NEW: Invalidate positions cache to ensure fresh data during verification
           dispatch(invalidatePositionsCache({ 
-            walletAddress, 
-            reason: 'Order placed - need fresh verification data' 
+            walletAddress
           }));
           
-          // Start order verification polling with 1-second intervals
-          positionPollingManager.startOrderVerification(walletAddress, {
-            triggeredBy: 'order_placement',
-            marketIndex,
-            expectedChange: 'increase',
-            timestamp: Date.now()
-          });
+          // ✅ SIMPLIFIED: Invalidate TPSL cache after order placed
+          const { simplePositionPoller } = require('@/shared/services/simplePositionPoller');
+          simplePositionPoller.refreshTPSLCache(walletAddress, 'order_placed');
         }
         
         // Optionally refresh orders in background (non-blocking)
@@ -465,18 +460,35 @@ export const usePerpsOrders = (
           console.warn('Failed to refresh orders after placement:', error);
         });
         
-        // ✅ ANALYTICS: Track successful order placement (re-render safe - only fires once per order)
-        analytics.trackPerpsTradeAction({
+        // ✅ ANALYTICS: Track successful order placement with enhanced volume and performance metrics
+        analytics.trackEnhancedPerpsTradeAction({
           action: 'position_opened',
           market_symbol: selectedMarket.ticker_id || selectedMarket.base_currency,
           market_index: marketIndex,
-          amount_usd: orderAmount,
+          amount_usd: orderAmount, // Legacy field for backward compatibility
           leverage: orderLeverage,
           direction: isLong ? 'LONG' : 'SHORT',
           success: true,
           execution_time_ms: Date.now() - orderStartTime,
-          user_portfolio_value: undefined, // Will be enriched later
-          positions_count: undefined, // Will be enriched later
+          
+          // ✅ NEW: Enhanced Volume Metrics
+          base_volume_usd: orderAmount,              // Actual collateral invested
+          leveraged_volume_usd: notionalValue,       // Total position size
+          leverage_multiplier: orderLeverage,        // For easy filtering
+          
+          // ✅ NEW: Performance Metrics (calculated where possible)
+          order_fill_time_ms: Date.now() - orderStartTime,
+          optimistic_update_used: true, // Since this is using optimistic updates
+          retry_count: retryAttempt,
+          
+          // ✅ NEW: User Behavior Metrics
+          using_stop_loss: false, // No TPSL on initial order placement
+          using_take_profit: false,
+          trade_automation_level: 'manual', // All orders placed manually in this flow
+          
+          // Legacy fields (will be enriched by analytics service)
+          user_portfolio_value: undefined,
+          positions_count: undefined,
         });
         
         // Swift orders are processed instantly - reset loading and return success
@@ -485,18 +497,33 @@ export const usePerpsOrders = (
       } else {
         console.error('❌ Order placement failed - no result returned');
         
-        // ✅ ANALYTICS: Track failed order placement (re-render safe - only fires once per attempt)
-        analytics.trackPerpsTradeAction({
+        // ✅ ANALYTICS: Track failed order placement with enhanced metrics
+        analytics.trackEnhancedPerpsTradeAction({
           action: 'position_opened',
           market_symbol: selectedMarket.ticker_id || selectedMarket.base_currency,
           market_index: marketIndex,
-          amount_usd: orderAmount,
+          amount_usd: orderAmount, // Legacy field for backward compatibility
           leverage: orderLeverage,
           direction: isLong ? 'LONG' : 'SHORT',
           success: false,
           execution_time_ms: Date.now() - orderStartTime,
           error_type: 'other',
           error_message: 'No result returned from order service',
+          
+          // ✅ NEW: Enhanced Volume Metrics
+          base_volume_usd: orderAmount,              // Actual collateral attempted
+          leveraged_volume_usd: notionalValue,       // Total position size attempted
+          leverage_multiplier: orderLeverage,        // For easy filtering
+          
+          // ✅ NEW: Performance Metrics
+          order_fill_time_ms: Date.now() - orderStartTime,
+          retry_count: retryAttempt,
+          optimistic_update_used: true,
+          
+          // ✅ NEW: User Behavior Metrics
+          using_stop_loss: false,
+          using_take_profit: false,
+          trade_automation_level: 'manual',
         });
         
         setIsProcessingOrder(false); // Reset loading state on failure
@@ -548,21 +575,48 @@ export const usePerpsOrders = (
         }
       }
       
-      analytics.trackPerpsTradeAction({
+      analytics.trackEnhancedPerpsTradeAction({
         action: 'position_opened',
         market_symbol: selectedMarket?.ticker_id || selectedMarket?.base_currency || 'unknown',
         market_index: selectedMarket?.contract_index,
-        amount_usd: orderAmount,
+        amount_usd: orderAmount, // Legacy field for backward compatibility
         leverage: orderLeverage,
         direction: isLong ? 'LONG' : 'SHORT',
         success: false,
         execution_time_ms: Date.now() - orderStartTime,
         error_type: errorType,
         error_message: error instanceof Error ? error.message : String(error),
+        
+        // ✅ NEW: Enhanced Volume Metrics
+        base_volume_usd: orderAmount,              // Actual collateral attempted
+        leveraged_volume_usd: orderAmount * orderLeverage, // Total position size attempted
+        leverage_multiplier: orderLeverage,        // For easy filtering
+        
+        // ✅ NEW: Performance Metrics
+        order_fill_time_ms: Date.now() - orderStartTime,
+        retry_count: 0, // Error occurred before retries could be attempted
+        optimistic_update_used: true,
+        
+        // ✅ NEW: User Behavior Metrics
+        using_stop_loss: false,
+        using_take_profit: false,
+        trade_automation_level: 'manual',
       });
       
       setIsProcessingOrder(false); // Reset loading state on error
       return { success: false, message: errorMessage };
+    }
+    } catch (criticalOpError) {
+      console.error('❌ Critical operation coordination error:', criticalOpError);
+      setIsProcessingOrder(false);
+      return { success: false, message: 'Order placement failed due to system error. Please try again.' };
+    } finally {
+      // ✅ CRITICAL OPERATION COORDINATION: Always end critical operation mode
+      try {
+        criticalOperationCoordinator.endCriticalOperation(operationId);
+      } catch (coordinatorError) {
+        console.warn('⚠️ Failed to end critical operation:', coordinatorError);
+      }
     }
   }, [
     getActiveDriftService,

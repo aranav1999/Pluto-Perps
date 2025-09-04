@@ -6,6 +6,7 @@ import {
   TouchableOpacity,
   SectionList,
   RefreshControl,
+  Animated,
 } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import ActionDetailModal from './ActionDetailModal';
@@ -23,6 +24,7 @@ import COLORS from '@/assets/colors';
 import { styles } from './actions.style';
 import { format, isToday, isThisWeek, isThisMonth } from 'date-fns';
 import { TOKEN_ADDRESSES, getTokenImageUrl } from '@/shared/config/tokenMaps';
+import { getMarketImageUrl, hasMarketImage } from '@/shared/config/marketImages';
 import Icons from '@/assets/svgs';
 
 /**
@@ -74,6 +76,66 @@ const FormattedNumber: React.FC<{ value: string; style?: any }> = ({ value, styl
 // Note: Grouping is now handled in the service layer, no need for local interfaces
 
 // getTokenImageUrl is now imported from tokenMaps.ts
+
+/**
+ * Shimmer loading component for transaction items
+ */
+const ShimmerItem: React.FC = () => {
+  const shimmerOpacity = React.useRef(new Animated.Value(0.3)).current;
+
+  React.useEffect(() => {
+    const animate = () => {
+      Animated.sequence([
+        Animated.timing(shimmerOpacity, {
+          toValue: 0.7,
+          duration: 1000,
+          useNativeDriver: true,
+        }),
+        Animated.timing(shimmerOpacity, {
+          toValue: 0.3,
+          duration: 1000,
+          useNativeDriver: true,
+        }),
+      ]).start(() => animate());
+    };
+    animate();
+  }, [shimmerOpacity]);
+
+  return (
+    <Animated.View style={[styles.shimmerItem, { opacity: shimmerOpacity }]}>
+      <View style={styles.shimmerHeader}>
+        <View style={styles.shimmerBadge} />
+        <View style={styles.shimmerTime} />
+      </View>
+      <View style={styles.shimmerContent}>
+        <View style={styles.shimmerLeft}>
+          <View style={styles.shimmerTokenIcon} />
+          <View style={styles.shimmerTextContainer}>
+            <View style={styles.shimmerTitle} />
+            <View style={styles.shimmerSubtitle} />
+          </View>
+        </View>
+        <View style={styles.shimmerRight}>
+          <View style={styles.shimmerAmount} />
+          <View style={styles.shimmerUSD} />
+        </View>
+      </View>
+    </Animated.View>
+  );
+};
+
+/**
+ * Loading shimmers for pagination
+ */
+const LoadingShimmers: React.FC = () => {
+  return (
+    <View style={styles.shimmerContainer}>
+      {Array.from({ length: 3 }, (_, index) => (
+        <ShimmerItem key={`shimmer-${index}`} />
+      ))}
+    </View>
+  );
+};
 
 /**
  * Format numbers with K/M notation for large numbers and 0{n} notation for small numbers
@@ -181,6 +243,19 @@ function getDisplayAmount(action: Action): {
     };
   }
 
+  // Handle drift account transactions (deposits/withdrawals)
+  if ((action as any).drift_transaction_data) {
+    const driftTxData = (action as any).drift_transaction_data;
+    const isDeposit = driftTxData.transactionType === 'deposit';
+
+    return {
+      amount: formatAmount(driftTxData.amountUsdc, 2),
+      symbol: 'USDC',
+      color: isDeposit ? COLORS.neonGreen : COLORS.neonRed,
+      usdValue: `$${formatAmount(driftTxData.amountUsdc, 2)}`,
+    };
+  }
+
   // Handle perp orders - use raw drift data
   if ((action as any).drift_data) {
     const driftData = (action as any).drift_data;
@@ -275,6 +350,21 @@ function getActionDescription(action: Action, t: any): string {
     return t('history.groupedSwap', { intent: action.enrichedData.netIntent });
   }
 
+  // Handle drift account transactions (deposits/withdrawals)
+  if ((action as any).drift_transaction_data) {
+    const driftTxData = (action as any).drift_transaction_data;
+    const isDeposit = driftTxData.transactionType === 'deposit';
+    const sourceToken = driftTxData.sourceTokenSymbol;
+    
+    if (isDeposit) {
+      return sourceToken && sourceToken !== 'USDC' 
+        ? `Deposit ${sourceToken} → USDC` 
+        : 'Deposit USDC';
+    } else {
+      return 'Withdraw USDC';
+    }
+  }
+
   // Handle perp orders first - use raw drift data
   if ((action as any).drift_data) {
     const driftData = (action as any).drift_data;
@@ -360,6 +450,20 @@ function getTokenInfo(action: Action): {
   inputToken?: { address: string; symbol: string };
   outputToken?: { address: string; symbol: string };
 } {
+  // Handle drift account transactions (deposits/withdrawals)
+  if ((action as any).drift_transaction_data) {
+    const driftTxData = (action as any).drift_transaction_data;
+    // Always show USDC for drift transactions since that's what's stored in perps account
+    const tokenAddress = getTokenAddressForSymbol('USDC');
+
+    return {
+      tokenAddress,
+      symbol: 'USDC',
+      showTokenImage: true,
+      isSwap: false,
+    };
+  }
+
   // Handle PERP orders - use raw drift data
   if ((action as any).drift_data) {
     const driftData = (action as any).drift_data;
@@ -466,6 +570,78 @@ const ActionItem: React.FC<{
   const directionPrefix = !isGroupedTransaction && direction === 'IN' ? '+ ' :
     !isGroupedTransaction && direction === 'OUT' ? '- ' : '';
 
+  // Special handling for drift account transactions (deposits/withdrawals)
+  const isDriftTransaction = !!(action as any).drift_transaction_data;
+  const driftTxData = isDriftTransaction ? (action as any).drift_transaction_data : null;
+
+  if (isDriftTransaction && driftTxData) {
+    // Enhanced design for deposit/withdraw transactions to match send/receive style
+    const isDeposit = driftTxData.transactionType === 'deposit';
+    const transactionColor = isDeposit ? COLORS.neonGreen : COLORS.neonRed;
+    const amountPrefix = isDeposit ? '+' : '-';
+    const amountDisplay = `${amountPrefix}$${parseFloat(driftTxData.amountUsdc).toFixed(2)}`;
+    const actionBadge = isDeposit ? 'Deposit' : 'Withdraw';
+
+    // Get appropriate icon
+    const ActionIcon = isDeposit ? Icons.ReceiveArrow : Icons.SendArrow;
+
+    // Source token info
+    const sourceToken = driftTxData.sourceTokenSymbol || 'USDC';
+    const hasSourceConversion = sourceToken && sourceToken !== 'USDC';
+
+    return (
+      <TouchableOpacity onPress={onPress} activeOpacity={0.7} style={styles.newWalletCard}>
+        {/* Top Row: Action Badge + Time */}
+        <View style={styles.newWalletCardHeader}>
+          <View style={styles.newWalletActionBadge}>
+            <View style={styles.newWalletActionBadgeIcon}>
+              <ActionIcon width={20} height={20} color={COLORS.white} />
+            </View>
+            <Text style={styles.newWalletActionBadgeText}>{actionBadge}</Text>
+          </View>
+          <Text style={styles.newWalletTime}>{timeAgo}</Text>
+        </View>
+
+        {/* Main Content Row */}
+        <View style={styles.newWalletCardContent}>
+          {/* Left: Token Icon + Details */}
+          <View style={styles.newWalletLeftContent}>
+            {/* Token Display - Show USDC token */}
+            <View style={styles.newWalletTokenContainer}>
+              <TokenImage
+                symbol="USDC"
+                size={32}
+                style={styles.newWalletTokenImage}
+              />
+            </View>
+
+            {/* Transaction Info */}
+            <View style={styles.newWalletConversionContainer}>
+              <Text style={styles.newWalletConversion}>
+                {hasSourceConversion ? `${sourceToken} → USDC` : 'USDC'}
+              </Text>
+              {hasSourceConversion && driftTxData.sourceAmount && (
+                <Text style={styles.newWalletAmountDetails}>
+                  {parseFloat(driftTxData.sourceAmount).toFixed(4)} {sourceToken}
+                </Text>
+              )}
+            </View>
+          </View>
+
+          {/* Right: Amount */}
+          <View style={styles.newWalletAmountContainer}>
+            <Text style={[styles.newWalletAmount, { color: transactionColor }]}>
+              {amountDisplay}
+            </Text>
+            <Text style={styles.newWalletUsdValue}>
+              Drift Protocol
+            </Text>
+          </View>
+        </View>
+      </TouchableOpacity>
+    );
+  }
+
   // Special handling for PERP orders - use raw drift data
   const isPerpOrder = !!(action as any).drift_data;
   const driftData = isPerpOrder ? (action as any).drift_data : null;
@@ -523,22 +699,14 @@ const ActionItem: React.FC<{
         <View style={styles.newPerpCardHeader}>
           <View style={styles.newPerpCardLeft}>
             <View style={styles.newPerpDirectionContainer}>
-              {/* Token Image */}
-              <View style={styles.newPerpTokenImageContainer}>
-                {tokenImageUri ? (
+                              {/* Token Image */}
+                <View style={styles.newPerpTokenImageContainer}>
                   <TokenImage
                     symbol={baseSymbol}
                     size={24}
                     style={styles.newPerpTokenImage}
                   />
-                ) : (
-                  <View style={styles.newPerpTokenImagePlaceholder}>
-                    <Text style={styles.newPerpTokenImageText}>
-                      {baseSymbol.charAt(0).toUpperCase()}
-                    </Text>
-                  </View>
-                )}
-              </View>
+                </View>
 
               {/* Direction Text */}
               <Text style={styles.newPerpDirection}>
@@ -752,7 +920,6 @@ const ActionItem: React.FC<{
               <View style={styles.newWalletSwapTokens}>
                 <View style={styles.newWalletInputToken}>
                   <TokenImage
-                    tokenAddress={inputToken.address}
                     symbol={inputToken.symbol}
                     size={28}
                     style={styles.newWalletTokenImage}
@@ -760,7 +927,6 @@ const ActionItem: React.FC<{
                 </View>
                 <View style={styles.newWalletOutputToken}>
                   <TokenImage
-                    tokenAddress={outputToken.address}
                     symbol={outputToken.symbol}
                     size={28}
                     style={styles.newWalletTokenImage}
@@ -770,7 +936,6 @@ const ActionItem: React.FC<{
             ) : (
               // Single token for transfers
               <TokenImage
-                tokenAddress={tokenAddress}
                 symbol={displaySymbol}
                 size={32}
                 style={styles.newWalletTokenImage}
@@ -915,6 +1080,11 @@ const ActionsPage: React.FC<ActionsPageProps> = ({
 
   // Select the appropriate data based on filter
   const finalActions = filterTab === 'Perps' ? perpActions : walletActions;
+  
+  // Simple state tracking without force updates
+  React.useEffect(() => {
+    console.log(`🔄 ActionsPage: hasMore changed to ${hasMore} for ${filterTab} tab, actions count: ${finalActions?.length || 0}`);
+  }, [hasMore, filterTab, finalActions?.length]);
 
   // Handle refresh
   const handleRefresh = useCallback(async () => {
@@ -925,16 +1095,73 @@ const ActionsPage: React.FC<ActionsPageProps> = ({
 
   // Handle load more
   const handleLoadMore = useCallback(() => {
-    if (!walletAddress || !hasMore || loadingMore || !onLoadMore) return;
+    if (!walletAddress || !hasMore || loadingMore || !onLoadMore) {
+      console.log('ActionsPage: Skipping load more', { 
+        hasWallet: !!walletAddress, 
+        hasMore, 
+        loadingMore, 
+        hasOnLoadMore: !!onLoadMore 
+      });
+      return;
+    }
+    console.log('ActionsPage: Loading more transactions...');
     onLoadMore();
   }, [walletAddress, hasMore, loadingMore, onLoadMore]);
 
+  // Pagination tracking with circuit breaker
+  const lastLoadMoreRef = React.useRef(0);
+  const consecutiveEmptyLoadsRef = React.useRef(0);
+  const lastActionsCountRef = React.useRef(0);
+  
   // Handle scroll to bottom for infinite scroll
   const handleEndReached = useCallback(() => {
-    if (filterTab === 'Wallet') {
-      handleLoadMore();
+    const currentActionsCount = finalActions?.length || 0;
+    const now = Date.now();
+    
+    console.log('ActionsPage: End reached', { 
+      filterTab, 
+      hasMore, 
+      loadingMore,
+      currentActionsCount,
+      timeSinceLastLoad: now - lastLoadMoreRef.current,
+      consecutiveEmptyLoads: consecutiveEmptyLoadsRef.current
+    });
+    
+    // Prevent rapid consecutive calls (debounce)
+    if (now - lastLoadMoreRef.current < 1000) {
+      console.log('🚫 ActionsPage: Debouncing - too soon since last load');
+      return;
     }
-  }, [filterTab, handleLoadMore]);
+    
+    // Circuit breaker: if we got no new data in last attempt, increment counter
+    if (lastActionsCountRef.current === currentActionsCount && lastActionsCountRef.current > 0) {
+      consecutiveEmptyLoadsRef.current++;
+      console.log(`⚠️ ActionsPage: No new data in last load (${consecutiveEmptyLoadsRef.current}/3)`);
+    } else {
+      consecutiveEmptyLoadsRef.current = 0; // Reset on successful load
+      lastActionsCountRef.current = currentActionsCount;
+    }
+    
+    // Stop pagination if we've had 3 consecutive empty loads
+    if (consecutiveEmptyLoadsRef.current >= 3) {
+      console.log('🛑 ActionsPage: Too many empty loads, stopping pagination');
+      return;
+    }
+    
+    // Only load more for wallet tab with valid conditions
+    if (filterTab === 'Wallet' && hasMore && !loadingMore && currentActionsCount > 0) {
+      console.log('ActionsPage: Triggering infinite scroll load more');
+      lastLoadMoreRef.current = now;
+      handleLoadMore();
+    } else {
+      console.log('🚫 ActionsPage: Skipping load more', {
+        isWalletTab: filterTab === 'Wallet',
+        hasMore,
+        loadingMore,
+        hasActions: currentActionsCount > 0
+      });
+    }
+  }, [filterTab, handleLoadMore, hasMore, loadingMore, finalActions]);
 
   // Group actions by date
   const groupedActions = useMemo(() => {
@@ -1040,32 +1267,37 @@ const ActionsPage: React.FC<ActionsPageProps> = ({
     );
   }
 
-  // Footer component for load more
+  // Footer component for load more with shimmers
   const renderFooter = () => {
-    if (filterTab !== 'Wallet' || !hasMore) return null;
+    // Only show footer for Wallet tab
+    if (filterTab !== 'Wallet') return null;
 
-    return (
-      <View style={styles.loadMoreContainer}>
-        {loadingMore ? (
-          <View style={styles.loadMoreLoading}>
-            <ActivityIndicator size="small" color={COLORS.brandBlue} />
-            <Text style={styles.loadMoreText}>{t('history.loadingMore')}</Text>
-          </View>
-        ) : (
-          <TouchableOpacity style={styles.loadMoreButton} onPress={handleLoadMore}>
-            <Text style={styles.loadMoreButtonText}>{t('history.loadMore')}</Text>
-            <FontAwesome5 name="chevron-down" size={12} color={COLORS.brandBlue} />
-          </TouchableOpacity>
-        )}
-      </View>
-    );
+    // Show shimmers only when actively loading more AND we have existing data
+    const shouldShowShimmers = loadingMore && finalActions && finalActions.length > 0;
+    
+    if (shouldShowShimmers) {
+      return <LoadingShimmers />;
+    }
+
+    // Show minimal spacer when we have more data but not currently loading
+    if (hasMore && !loadingMore && finalActions && finalActions.length > 0) {
+      return <View style={{ height: 50 }} />;
+    }
+
+    // No footer for other states
+    return null;
   };
 
   return (
     <View style={styles.container}>
       <SectionList
         sections={groupedActions}
-        keyExtractor={(item, index) => item.signature || `action-${index}`}
+        keyExtractor={(item, index) => {
+          // Create a more unique key that includes timestamp and index to avoid duplicates
+          const baseKey = item.signature || (item as any).tx_hash || item.id || `action-${index}`;
+          const timestamp = item.timestamp || (item as any).block_unix_time || Date.now();
+          return `${baseKey}-${timestamp}-${index}`;
+        }}
         renderItem={({ item }) => (
           <ActionItem
             action={item}
@@ -1089,8 +1321,13 @@ const ActionsPage: React.FC<ActionsPageProps> = ({
           />
         }
         onEndReached={handleEndReached}
-        onEndReachedThreshold={0.1}
+        onEndReachedThreshold={0.3}
         ListFooterComponent={renderFooter}
+        removeClippedSubviews={false}
+        maxToRenderPerBatch={15}
+        updateCellsBatchingPeriod={100}
+        initialNumToRender={20}
+        windowSize={21}
       />
 
       <ActionDetailModal

@@ -1,8 +1,7 @@
+// ✅ SIMPLIFIED: Basic polling states (keeping for backward compatibility)
 export enum PollingState {
-  IDLE = 'idle',                           // No positions, no polling
-  ORDER_VERIFICATION = 'order_verification', // 1s polling after order placed
-  POSITION_MONITORING = 'position_monitoring', // 10s polling with active positions
-  CLOSE_VERIFICATION = 'close_verification'   // 1s polling after close order
+  IDLE = 'idle',     // No polling active
+  ACTIVE = 'active', // 100ms polling active
 }
 
 // ✅ NEW: Position Closing State Machine
@@ -43,49 +42,7 @@ export interface PositionClosingInfo {
   lastConfirmationTime?: number;
 }
 
-export interface PollingContext {
-  walletAddress: string;
-  triggeredBy: 'order_placement' | 'position_close' | 'manual_refresh' | 'background_sync';
-  marketIndex?: number;
-  expectedChange?: 'increase' | 'decrease';
-  timestamp: number;
-  // ✅ NEW: Position closing context
-  positionClosingInfo?: PositionClosingInfo;
-}
+// ✅ SIMPLIFIED: Remove complex polling interfaces - no longer needed
 
-export interface StateTransition {
-  from: PollingState;
-  to: PollingState;
-  context: PollingContext;
-  reason: string;
-}
-
-export interface PollingConfig {
-  idleInterval: number;
-  verificationInterval: number;
-  monitoringInterval: number;
-  maxVerificationAttempts: number;
-  verificationTimeoutMs: number;
-  // ✅ NEW: Position closing specific config
-  closeConfirmationRequired: number;       // Number of consecutive confirmations needed
-  closeConfirmationIntervalMs: number;     // Interval between confirmation checks
-  closeTimeoutMs: number;                  // Max time to wait for close confirmation
-}
-
-export interface PollingStateInfo {
-  state: PollingState;
-  interval: number;
-  startTime: number;
-  lastPollTime: number;
-  attempts: number;
-  context?: PollingContext;
-  // ✅ NEW: Position closing state
-  closingInfo?: PositionClosingInfo;
-}
-
-// ✅ NEW: Position closing callbacks
-export type PositionClosingCallback = (closingInfo: PositionClosingInfo) => void;
-
-export type StateTransitionCallback = (transition: StateTransition) => void;
-export type PollingCallback = (walletAddress: string, forced?: boolean) => Promise<void>;
-export type PositionCountChangeCallback = (walletAddress: string, oldCount: number, newCount: number) => void; 
+// ✅ SIMPLIFIED: Keep only essential callback types
+export type PositionClosingCallback = (closingInfo: PositionClosingInfo) => void; 

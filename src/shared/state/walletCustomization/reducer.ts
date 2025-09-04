@@ -20,11 +20,10 @@ const initialState: WalletCustomizationState = {
   lastFetched: {},
 };
 
-// Default emojis to choose from randomly
-const DEFAULT_EMOJIS = ['😀', '😃', '😄', '😁', '😅', '😊', '🙂', '😉', '😍', '🥰', '😎', '🤩', '🥳', '😏', '🤓', '🤗', '😇', '🙃', '😋', '😛'];
-
-const getRandomEmoji = (): string => {
-  return DEFAULT_EMOJIS[Math.floor(Math.random() * DEFAULT_EMOJIS.length)];
+// Generate random sendEmoji image index (0-14 for 15 images)
+const getRandomEmojiImage = (): string => {
+  const randomIndex = Math.floor(Math.random() * 15);
+  return `emoji_${randomIndex}`;
 };
 
 // Async thunk to fetch wallet customization
@@ -41,11 +40,12 @@ export const fetchWalletCustomization = createAsyncThunk(
     const currentTime = Date.now();
     const cacheTime = 5 * 60 * 1000; // 5 minutes cache
 
-    // Use cached data if available and fresh
+    // Use cached data only if it's fresh and already has a sendEmoji image
     const cachedData = state.walletCustomization.data[walletAddress];
     const isFresh = currentTime - lastFetched < cacheTime;
+    const hasValidEmojiImage = cachedData && cachedData.walletEmoji && cachedData.walletEmoji.startsWith('emoji_');
     
-    if (cachedData && isFresh) {
+    if (cachedData && isFresh && hasValidEmojiImage) {
       return cachedData;
     }
 
@@ -53,14 +53,14 @@ export const fetchWalletCustomization = createAsyncThunk(
       const data = await walletCustomizationService.getWalletCustomization(walletAddress);
       return {
         walletName: data.walletName || 'My Wallet',
-        walletEmoji: data.walletEmoji || getRandomEmoji(),
+        walletEmoji: data.walletEmoji || '', // Return empty string if no emoji, let hook handle random assignment
       };
     } catch (error: any) {
       console.error('Error fetching wallet customization:', error);
       // Return default values on error
       return {
         walletName: 'My Wallet',
-        walletEmoji: getRandomEmoji(),
+        walletEmoji: '', // Empty string, let hook handle random assignment
       };
     }
   }

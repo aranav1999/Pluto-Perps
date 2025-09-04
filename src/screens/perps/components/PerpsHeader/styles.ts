@@ -7,9 +7,16 @@ const styles = StyleSheet.create({
         flexDirection: 'row',
         alignItems: 'center',
     },
+    headerTextBlock: {
+        flexDirection: 'column',
+        alignItems: 'flex-start',
+    },
+    titleRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+    },
     clickableContainer: {
         paddingVertical: 4,
-        paddingHorizontal: 8,
         borderRadius: 8,
         // backgroundColor: 'rgba(255, 255, 255, 0.05)', // Subtle background to indicate clickability
         // borderWidth: 1,
@@ -18,8 +25,14 @@ const styles = StyleSheet.create({
     headerTitle: {
         color: COLORS.white,
         marginRight: 4,
-        fontSize: TYPOGRAPHY.size.lg,
+        fontSize: TYPOGRAPHY.size.xl,
         fontWeight: TYPOGRAPHY.weights.bold,
+    },
+    leverageText: {
+        marginTop: 2,
+        color: COLORS.brandBlue,
+        fontSize: TYPOGRAPHY.size.xs,
+        fontWeight: TYPOGRAPHY.weights.medium,
     },
     headerBadge: {
         backgroundColor: COLORS.brandPurple,
@@ -44,20 +57,34 @@ const styles = StyleSheet.create({
         lineHeight: 12,
     },
     headerRightContainer: {
+        flexDirection: 'column',
+        alignItems: 'flex-end',
+        justifyContent: 'center',
+    },
+    priceRow: {
         flexDirection: 'row',
         alignItems: 'center',
-        justifyContent: 'flex-end',
+    },
+    priceChevron: {
+        marginLeft: 4,
+        marginTop: 1,
+        opacity: 0.7,
     },
     headerPrice: {
         color: COLORS.white,
-        fontSize: TYPOGRAPHY.size.lg,
+        fontSize: TYPOGRAPHY.size.xl,
         fontWeight: TYPOGRAPHY.weights.bold,
     },
     headerChange: {
-        color: '#34C759', // Green for positive change
+        color: '#34C759',
         fontSize: TYPOGRAPHY.size.sm,
         fontWeight: TYPOGRAPHY.weights.medium,
-        marginRight: 8,
+        marginLeft: 4,
+    },
+    changeRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        marginTop: 2,
     },
 });
 

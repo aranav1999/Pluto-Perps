@@ -3,7 +3,7 @@ import * as Device from 'expo-device';
 import Constants from 'expo-constants';
 import { Platform, Alert } from 'react-native';
 import { navigationRef } from '../hooks/useAppNavigation';
-import { SERVER_URL } from '@env';
+import { FinalAuthApiService } from './finalAuthApiService';
 
 // Configure how notifications are handled when app is in foreground
 Notifications.setNotificationHandler({
@@ -55,7 +55,6 @@ class NotificationService {
   private expoPushToken: string | null = null;
   private notificationListener: any = null;
   private responseListener: any = null;
-  private serverBaseUrl: string = SERVER_URL || 'http://localhost:8080';
   private hasShownPermissionAlert: boolean = false; // Track if alert was shown this session
   private isInitializing: boolean = false; // Prevent concurrent initialization
   private initializationPromise: Promise<void> | null = null; // ✅ FIX: Track initialization promise to prevent race conditions
@@ -135,15 +134,8 @@ class NotificationService {
         appVersion: Constants.expoConfig?.version || undefined,
       };
 
-      const response = await fetch(`${this.serverBaseUrl}/api/notifications/register-token`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(requestData),
-      });
-
-      const result: ServerResponse = await response.json();
+      const response = await FinalAuthApiService.post('/api/notifications/register-token', requestData);
+      const result: ServerResponse = response.data;
 
       if (result.success) {
         console.log('✅ Push token registered with server successfully');
@@ -176,18 +168,11 @@ class NotificationService {
     try {
       console.log('📤 Unregistering push token from server...');
       
-      const response = await fetch(`${this.serverBaseUrl}/api/notifications/remove-token`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          userId,
-          pushToken: this.expoPushToken,
-        }),
+      const response = await FinalAuthApiService.post('/api/notifications/remove-token', {
+        userId,
+        pushToken: this.expoPushToken,
       });
-
-      const result: ServerResponse = await response.json();
+      const result: ServerResponse = response.data;
 
       if (result.success) {
         console.log('✅ Push token unregistered from server successfully');

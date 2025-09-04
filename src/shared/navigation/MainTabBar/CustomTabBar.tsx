@@ -8,13 +8,14 @@ import Voice from '@react-native-voice/voice';
 import { useAppSelector, useAppDispatch } from '@/shared/hooks/useReduxHooks';
 import { setSearchQuery, clearSearch } from '@/shared/state/searchTokens/reducer';
 import AnimatedTabIcon from '../AnimatedTabIcon';
-import { AnimatedSearchIcon, AnimatedSwapIcon } from './AnimatedIcons';
+import { AnimatedSearchIcon } from './AnimatedIcons';
 
 import Icons from '@/assets/svgs';
 import COLORS from '@/assets/colors';
 import homeAnimation from '@/assets/animation/home.json';
 import historyAnimation from '@/assets/animation/history.json';
 import perpsAnimation from '@/assets/animation/newcandle.json';
+import swapAnimation from '@/assets/animation/swap.json';
 
 const iconStyle = {
   shadowColor: COLORS.black,
@@ -54,9 +55,9 @@ const CustomTabBar = ({ state, navigation }: any) => {
   const searchDockWidth = useRef(new Animated.Value(searchDockInitialWidth)).current;
   const searchInputOpacity = useRef(new Animated.Value(0)).current;
 
-  // Add trigger states after other states.
+  // Animation trigger states - only increment on user tab press
   const [searchTrigger, setSearchTrigger] = useState(0);
-  const [swapTrigger, setSwapTrigger] = useState(0);
+  const [userActivatedTab, setUserActivatedTab] = useState<string | null>(null);
 
   // Keyboard-aware behavior
   const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
@@ -144,31 +145,35 @@ const CustomTabBar = ({ state, navigation }: any) => {
     // Set search expanded to false immediately so icons render
     setIsSearchExpanded(false);
 
-    // Immediately start bubble animation for focused tab (don't wait for dock animation)
+    // Immediately start smooth bubble animation for focused tab (don't wait for dock animation)
     const focusedRoute = state.routes[state.index];
     const layout = tabLayouts[focusedRoute?.name];
     const isMainTab = mainTabs.some((t: any) => t.name === focusedRoute?.name);
 
     if (layout && isMainTab && focusedRoute) {
       Animated.parallel([
-        Animated.timing(bubbleX, {
+        // Use spring animation for smooth slide with bounce
+        Animated.spring(bubbleX, {
           toValue: layout.x,
-          duration: 150,
+          tension: 300,
+          friction: 25,
           useNativeDriver: false,
         }),
-        Animated.timing(bubbleWidth, {
+        Animated.spring(bubbleWidth, {
           toValue: layout.width,
-          duration: 150,
+          tension: 300,
+          friction: 25,
           useNativeDriver: false,
         }),
         Animated.timing(bubbleOpacity, {
           toValue: 1,
-          duration: 150,
+          duration: 200,
           useNativeDriver: false,
         }),
-        Animated.timing(bubbleScale, {
+        Animated.spring(bubbleScale, {
           toValue: 1,
-          duration: 150,
+          tension: 300,
+          friction: 25,
           useNativeDriver: false,
         }),
       ]).start();
@@ -203,7 +208,17 @@ const CustomTabBar = ({ state, navigation }: any) => {
 
   // Perps animation functions removed - no longer needed
 
-  // Optimized bubble animation effect with fade out/in
+  // Reset user activation state after a short delay
+  useEffect(() => {
+    if (userActivatedTab) {
+      const timer = setTimeout(() => {
+        setUserActivatedTab(null);
+      }, 100); // Reset after animation has had time to trigger
+      return () => clearTimeout(timer);
+    }
+  }, [userActivatedTab]);
+
+  // Smooth slide bubble animation with bounce effect
   useEffect(() => {
     // Don't animate bubble during collapse transition or auto-transitions
     if (isCollapsing) {
@@ -226,54 +241,69 @@ const CustomTabBar = ({ state, navigation }: any) => {
     const isMainTab = mainTabs.some((t: any) => t.name === focusedRoute.name);
 
     if (layout && isMainTab && !isCollapsing) {
-      // First fade out the bubble
+      // Smooth slide animation with bounce effect to new position
       Animated.parallel([
+        // Animate position and width with spring bounce
+        Animated.spring(bubbleX, {
+          toValue: layout.x,
+          tension: 300,
+          friction: 25,
+          useNativeDriver: false,
+        }),
+        Animated.spring(bubbleWidth, {
+          toValue: layout.width,
+          tension: 300,
+          friction: 25,
+          useNativeDriver: false,
+        }),
+        // Ensure bubble is visible and at full scale
         Animated.timing(bubbleOpacity, {
-          toValue: 0,
-          duration: 100,
+          toValue: 1,
+          duration: 200,
           useNativeDriver: false,
         }),
-        Animated.timing(bubbleScale, {
-          toValue: 0.8,
-          duration: 100,
+        Animated.spring(bubbleScale, {
+          toValue: 1,
+          tension: 300,
+          friction: 25,
           useNativeDriver: false,
         }),
-      ]).start(() => {
-        // Immediately move bubble to new position (no animation)
-        bubbleX.setValue(layout.x);
-        bubbleWidth.setValue(layout.width);
-
-        // Then fade in at new position
-        Animated.parallel([
-          Animated.timing(bubbleOpacity, {
-            toValue: 1,
-            duration: 120,
-            useNativeDriver: false,
-          }),
-          Animated.timing(bubbleScale, {
-            toValue: 1,
-            duration: 120,
-            easing: Easing.out(Easing.ease),
-            useNativeDriver: false,
-          }),
-        ]).start();
-      });
+      ]).start();
     } else if (!isMainTab || !layout) {
       // Hide bubble if it's search tab or layout is not ready
       Animated.parallel([
         Animated.timing(bubbleOpacity, {
           toValue: 0,
-          duration: 100,
+          duration: 150,
           useNativeDriver: false,
         }),
         Animated.timing(bubbleScale, {
           toValue: 0.8,
-          duration: 100,
+          duration: 150,
           useNativeDriver: false,
         }),
       ]).start();
     }
   }, [state.index, tabLayouts, isSearchExpanded, isCollapsing]);
+
+  // ✅ FIX: Auto-collapse search when navigating away from Search tab programmatically
+  useEffect(() => {
+    const currentRoute = state.routes[state.index];
+    const isCurrentlyOnSearch = currentRoute?.name === 'Search';
+    
+    // If search is expanded but we're no longer on the Search tab, collapse it
+    if (isSearchExpanded && !isCurrentlyOnSearch && !isCollapsing) {
+      console.log('[CustomTabBar] Auto-collapsing search - navigated to:', currentRoute?.name);
+      
+      // Update the previous tab index to the current tab for proper state management
+      setPreviousTabIndex(state.index);
+      
+      // Trigger appropriate animations based on the destination tab
+      // Note: Swap animations are handled by userActivated prop
+      
+      collapseSearch();
+    }
+  }, [state.index, isSearchExpanded, isCollapsing, collapseSearch]);
 
   // Perps auto-collapse logic removed - no longer needed
 
@@ -284,6 +314,9 @@ const CustomTabBar = ({ state, navigation }: any) => {
     // Add haptic feedback
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
 
+    // Mark this as a user-initiated tab activation
+    setUserActivatedTab(routeName);
+    
     // Handle search expansion AND navigation
     if (routeName === 'Search' && !isSearchExpanded) {
       // Store the current tab index before expanding search
@@ -295,12 +328,11 @@ const CustomTabBar = ({ state, navigation }: any) => {
       return;
     }
 
-    // Trigger animations based on tab
+    // Trigger animations on user activation
     if (routeName === 'Search') {
       setSearchTrigger(t => t + 1);
-    } else if (routeName === 'Swap') {
-      setSwapTrigger(t => t + 1);
     }
+    // Note: Swap animations are handled by userActivated prop
 
     // Navigate to the tab
     navigation.navigate(routeName);
@@ -400,63 +432,63 @@ const CustomTabBar = ({ state, navigation }: any) => {
   };
 
   const renderTabIcon = (routeName: string, focused: boolean, size: number = 24) => {
+    // Check if this tab was just activated by user
+    const wasUserActivated = userActivatedTab === routeName && focused;
+    
     switch (routeName) {
       case 'Home':
         return (
           <AnimatedTabIcon
             focused={focused}
             size={size * 1.1}
-            // icon={Icons.HomeIcon as React.ComponentType<{ width: number; height: number }>}
-            // iconSelected={Icons.HomeIconSelected as React.ComponentType<{ width: number; height: number }>}
             style={iconStyle}
             lottieSource={homeAnimation}
             useLottie={true}
+            userActivated={wasUserActivated}
           />
         );
       case 'Swap':
-        return <AnimatedSwapIcon focused={focused} size={size} trigger={swapTrigger} />;
+        return (
+          <View style={{ alignItems: 'center', justifyContent: 'center', paddingTop: 4 }}>
+
+          <AnimatedTabIcon
+            focused={focused}
+            size={size * 1.2}
+            style={iconStyle}
+            lottieSource={swapAnimation}
+            useLottie={true}
+            userActivated={wasUserActivated}
+          />
+          </View>
+        );
       case 'History':
         return (
           <View style={{ alignItems: 'center', justifyContent: 'center', paddingTop: 6 }}>
             <AnimatedTabIcon
               focused={focused}
               size={size * 2.1}
-              // icon={Icons.ClockIcon as React.ComponentType<{ width: number; height: number }>}
-              // iconSelected={Icons.ClockIconSelected as React.ComponentType<{ width: number; height: number }>}
               style={iconStyle}
               lottieSource={historyAnimation}
               useLottie={true}
+              userActivated={wasUserActivated}
             />
           </View>
         );
       case 'Perps':
         return (
           <View style={{ alignItems: 'center', justifyContent: 'center', paddingTop: 12, paddingLeft: 2 }}>
-
             <AnimatedTabIcon
               focused={focused}
               size={size * 2.4}
-              // icon={
-              //   Icons.CryptoIcon as React.ComponentType<{
-              //     width: number;
-              //     height: number;
-              //   }>
-              // }
-              // iconSelected={
-              //   Icons.CryptoIcon as React.ComponentType<{
-              //     width: number;
-              //     height: number;
-              //   }>
-              // }
               style={iconStyle}
               lottieSource={perpsAnimation}
               useLottie={true}
+              userActivated={wasUserActivated}
             />
           </View>
-
         );
       case 'Search':
-        return <AnimatedSearchIcon focused={focused} size={size * 0.9} trigger={searchTrigger} />;
+        return <AnimatedSearchIcon focused={focused} size={size * 0.9} trigger={searchTrigger} userActivated={wasUserActivated} />;
       default:
         return null;
     }
@@ -473,10 +505,20 @@ const CustomTabBar = ({ state, navigation }: any) => {
             style={iconStyle}
             lottieSource={homeAnimation}
             useLottie={true}
+            userActivated={false}
           />
         );
       case 'Swap':
-        return <AnimatedSwapIcon focused={false} size={size} trigger={swapTrigger} />;
+        return (
+          <AnimatedTabIcon
+            focused={false}
+            size={size * 1.1}
+            style={iconStyle}
+            lottieSource={swapAnimation}
+            useLottie={true}
+            userActivated={false}
+          />
+        );
       case 'History':
         return (
           <AnimatedTabIcon
@@ -485,6 +527,7 @@ const CustomTabBar = ({ state, navigation }: any) => {
             style={iconStyle}
             lottieSource={historyAnimation}
             useLottie={true}
+            userActivated={false}
           />
         );
       case 'Perps':
@@ -495,10 +538,11 @@ const CustomTabBar = ({ state, navigation }: any) => {
             style={iconStyle}
             lottieSource={perpsAnimation}
             useLottie={true}
+            userActivated={false}
           />
         );
       case 'Search':
-        return <AnimatedSearchIcon focused={false} size={size * 0.9} trigger={searchTrigger} />;
+        return <AnimatedSearchIcon focused={false} size={size * 0.9} trigger={searchTrigger} userActivated={false} />;
       default:
         return null;
     }
@@ -536,25 +580,25 @@ const CustomTabBar = ({ state, navigation }: any) => {
               {/* Circular top-left shine */}
               <LinearGradient
                 colors={[
-                  'rgba(255, 255, 255, 1)',
-                  'rgba(255, 255, 255, 1)',
-                  'rgba(255, 255, 255, 1)',
+                  'rgba(255, 255, 255, 0.4)',
+                  'rgba(255, 255, 255, 0.3)',
+                  'rgba(255, 255, 255, 0.2)',
                   'transparent',
                 ]}
-                start={{ x: -0.5, y: -0.5 }}
-                end={{ x: 0.2, y: 0.5 }}
+                start={{ x: -0.3, y: -0.3 }}
+                end={{ x: 0.3, y: 0.6 }}
                 style={styles.circularTopLeftShine}
               />
               {/* Circular bottom-right shine */}
               <LinearGradient
                 colors={[
                   'transparent',
-                  'rgba(255, 255, 255, 1)',
-                  'rgba(255, 255, 255, 1)',
-                  'rgba(255, 255, 255, 1)',
+                  'rgba(255, 255, 255, 0.2)',
+                  'rgba(255, 255, 255, 0.3)',
+                  'rgba(255, 255, 255, 0.4)',
                 ]}
-                start={{ x: 0.5, y: 0.5 }}
-                end={{ x: 1.5, y: 1.8 }}
+                start={{ x: 0.7, y: 0.4 }}
+                end={{ x: 1.3, y: 1.3 }}
                 style={styles.circularBottomRightShine}
               />
               <LinearGradient
@@ -575,24 +619,24 @@ const CustomTabBar = ({ state, navigation }: any) => {
               {/* Top-left corner shine */}
               <LinearGradient
                 colors={[
-                  'rgba(255, 255, 255, 1)',
-                  'rgba(255, 255, 255, 0.8)',
+                  'rgba(255, 255, 255, 0.3)',
                   'rgba(255, 255, 255, 0.2)',
+                  'rgba(255, 255, 255, 0.1)',
                   'transparent',
                 ]}
                 start={{ x: 0, y: 0 }}
-                end={{ x: 0.05, y: 0.5 }}
+                end={{ x: 0.08, y: 0.6 }}
                 style={styles.topLeftShine}
               />
               {/* Bottom-right corner shine */}
               <LinearGradient
                 colors={[
                   'transparent',
+                  'rgba(255, 255, 255, 0.1)',
                   'rgba(255, 255, 255, 0.2)',
-                  'rgba(255, 255, 255, 0.8)',
-                  'rgba(255, 255, 255, 1)',
+                  'rgba(255, 255, 255, 0.3)',
                 ]}
-                start={{ x: 0.95, y: 0.5 }}
+                start={{ x: 0.92, y: 0.4 }}
                 end={{ x: 1, y: 1 }}
                 style={styles.bottomRightShine}
               />
@@ -609,8 +653,6 @@ const CustomTabBar = ({ state, navigation }: any) => {
             </>
           )}
 
-          {/* Inner glow border effect */}
-          <View style={styles.innerGlow} />
           {isSearchExpanded ? (
             // Collapsed state - show previous tab's icon
             <TouchableOpacity
@@ -707,24 +749,24 @@ const CustomTabBar = ({ state, navigation }: any) => {
                 {/* Expanded Top-left corner shine */}
                 <LinearGradient
                   colors={[
-                    'rgba(255, 255, 255, 1)',
-                    'rgba(255, 255, 255, 0.8)',
+                    'rgba(255, 255, 255, 0.3)',
                     'rgba(255, 255, 255, 0.2)',
+                    'rgba(255, 255, 255, 0.1)',
                     'transparent',
                   ]}
                   start={{ x: 0, y: 0 }}
-                  end={{ x: 0.05, y: 0.5 }}
+                  end={{ x: 0.08, y: 0.6 }}
                   style={styles.topLeftShine}
                 />
                 {/* Expanded Bottom-right corner shine */}
                 <LinearGradient
                   colors={[
                     'transparent',
+                    'rgba(255, 255, 255, 0.1)',
                     'rgba(255, 255, 255, 0.2)',
-                    'rgba(255, 255, 255, 0.8)',
-                    'rgba(255, 255, 255, 1)',
+                    'rgba(255, 255, 255, 0.3)',
                   ]}
-                  start={{ x: 0.95, y: 0.5 }}
+                  start={{ x: 0.92, y: 0.4 }}
                   end={{ x: 1, y: 1 }}
                   style={styles.bottomRightShine}
                 />
@@ -745,25 +787,25 @@ const CustomTabBar = ({ state, navigation }: any) => {
                 {/* Circular top-left shine */}
                 <LinearGradient
                   colors={[
-                    'rgba(255, 255, 255, 1)',
-                    'rgba(255, 255, 255, 1)',
-                    'rgba(255, 255, 255, 1)',
+                    'rgba(255, 255, 255, 0.4)',
+                    'rgba(255, 255, 255, 0.3)',
+                    'rgba(255, 255, 255, 0.2)',
                     'transparent',
                   ]}
-                  start={{ x: -0.5, y: -0.5 }}
-                  end={{ x: 0.2, y: 0.5 }}
+                  start={{ x: -0.3, y: -0.3 }}
+                  end={{ x: 0.3, y: 0.6 }}
                   style={styles.circularTopLeftShine}
                 />
                 {/* Circular bottom-right shine */}
                 <LinearGradient
                   colors={[
                     'transparent',
-                    'rgba(255, 255, 255, 1)',
-                    'rgba(255, 255, 255, 1)',
-                    'rgba(255, 255, 255, 1)',
+                    'rgba(255, 255, 255, 0.2)',
+                    'rgba(255, 255, 255, 0.3)',
+                    'rgba(255, 255, 255, 0.4)',
                   ]}
-                  start={{ x: 0.5, y: 0.5 }}
-                  end={{ x: 1.5, y: 1.8 }}
+                  start={{ x: 0.7, y: 0.4 }}
+                  end={{ x: 1.3, y: 1.3 }}
                   style={styles.circularBottomRightShine}
                 />
                 <LinearGradient
@@ -780,8 +822,6 @@ const CustomTabBar = ({ state, navigation }: any) => {
               </>
             )}
 
-            {/* Inner glow border effect */}
-            <View style={styles.searchInnerGlow} />
             {isSearchExpanded ? (
               // Expanded search bar
               <View style={styles.expandedSearchContent}>
@@ -795,7 +835,7 @@ const CustomTabBar = ({ state, navigation }: any) => {
                   ]}>
                   <TextInput
                     style={styles.searchInput}
-                    placeholder="Search..."
+                    placeholder="Search by name, ticker, or CA…"
                     placeholderTextColor={COLORS.greyMid}
                     value={searchQuery}
                     onChangeText={handleSearchChange}
@@ -962,26 +1002,6 @@ const styles = StyleSheet.create({
     borderRadius: 28,
     opacity: 1,
   },
-  innerGlow: {
-    position: 'absolute',
-    top: 1,
-    left: 1,
-    right: 1,
-    bottom: 1,
-    borderRadius: 27,
-    borderWidth: 0.5,
-    borderColor: 'rgba(255, 255, 255, 0.2)',
-  },
-  searchInnerGlow: {
-    position: 'absolute',
-    top: 1,
-    left: 1,
-    right: 1,
-    bottom: 1,
-    borderRadius: 27,
-    borderWidth: 0.5,
-    borderColor: 'rgba(255, 255, 255, 0.2)',
-  },
   dockContent: {
     flexDirection: 'row',
     paddingHorizontal: 10,
@@ -1119,8 +1139,6 @@ const styles = StyleSheet.create({
     bottom: 4,
     borderRadius: 22,
     overflow: 'hidden',
-    borderWidth: 0.5,
-    borderColor: 'rgba(255, 255, 255, 0.25)',
   },
   bubbleContent: {
     ...StyleSheet.absoluteFillObject,

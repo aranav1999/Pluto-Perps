@@ -266,12 +266,12 @@ export const styles = StyleSheet.create({
     fontWeight: String(TYPOGRAPHY.bold) as any,
   },
   keypadActionButtonDisabled: {
-    backgroundColor: COLORS.greyDark + '20',
-    borderColor: COLORS.greyDark,
-    opacity: 0.5,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    borderColor: 'rgba(255, 255, 255, 0.2)',
+    opacity: 0.8,
   },
   keypadActionButtonTextDisabled: {
-    color: COLORS.greyDark,
+    color: 'rgba(255, 255, 255, 0.4)',
   },
   deleteButton: {
     justifyContent: 'center',

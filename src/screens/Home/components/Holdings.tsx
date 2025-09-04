@@ -9,7 +9,7 @@ import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
 
 import { SwipeableTokenItem } from '../SwipeableTokenItem';
-import { BalanceSection, BalanceSectionRef } from './BalanceSection';
+import { BalanceSection, BalanceSectionRef, BalanceSectionProps } from './BalanceSection';
 import { PerpPositionCard } from './PerpPositionCard';
 import { styles } from '../HomeScreen.styles';
 import dogWakingAnimation from '@/assets/animation/dog-waking.json';
@@ -20,20 +20,23 @@ import meanPluto from '@/assets/images/mean_pluto.png';
 import { BirdeyeToken } from '@/shared/state/portfolio/reducer';
 import { usePerpsPositions } from '@/screens/perps/hooks/usePerpsPositions';
 import { usePerpsData } from '@/screens/perps/hooks/usePerpsData';
-import { HoldingsListShimmer, PerpsCashShimmer } from '@/shared/components';
+import { HoldingsListShimmer, PerpsCashShimmer, Shimmer } from '@/shared/components';
 import { UnifiedButton } from '@/shared/components/UnifiedButton';
 import { ButtonVariant } from '@/shared/components/UnifiedButton/types';
 
 import { useAppSelector, useAppDispatch } from '@/shared/hooks/useReduxHooks';
 import { useAppNavigation } from '@/shared/hooks/useAppNavigation';
 import { useBalanceRefresh } from '@/shared/hooks/useBalanceRefresh';
+import { usePerpsCoordinator } from '@/shared/hooks/usePerpsCoordinator';
+import { useOptimizedPerpsState } from '@/shared/hooks/useOptimizedPerpsState';
+import { useToast } from '@/shared/contexts/ToastContext';
 import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
-import { positionPollingManager } from '@/shared/services/positionPollingManager';
-import { PollingState } from '@/shared/state/perpsPositions/pollingTypes';
+import { balanceRefreshCoordinator } from '@/shared/utils/balanceRefreshCoordinator';
+// ✅ SIMPLIFIED: No complex polling states needed
 import { fetchUserPositions } from '@/shared/state/perpsPositions';
-import { selectIsDriftServiceReady, selectHasDriftUserAccount, selectServerDriftAccountStatus, selectShouldShowBalanceSection } from '@/shared/state/driftService/selectors';
+import { selectIsDriftServiceReady, selectHasDriftUserAccount, selectServerDriftAccountStatus, selectShouldShowBalanceSection, selectDriftServiceStatus } from '@/shared/state/driftService/selectors';
 import { fetchDriftAccountFromServer, updateServerAccountStatus } from '@/shared/state/driftService/reducer';
-import { suppressTransactionNotifications, enableTransactionNotifications } from '@/shared/state/notification/reducer';
+// TransactionNotification suppression removed - using CustomToast only
 
 interface VisibleToken extends BirdeyeToken {
   _stableKey: string;
@@ -58,8 +61,6 @@ interface HoldingsProps {
   getProfitColor: (value: number) => string;
   getProfitPrefix: (value: number) => string;
   onPricesUpdated?: (marketIndex: number, stopLoss: number | null, takeProfit: number | null, immediate?: boolean) => void;
-  showToast: (message: string, isError?: boolean, isSuccess?: boolean, marketLogo?: string) => void;
-  hideToast: () => void;
   // BalanceSection props
   spotBalance: number;
   perpBalance: number;
@@ -71,6 +72,8 @@ interface HoldingsProps {
   onRefreshClosingStatus: () => Promise<void>;
   // Account creation props (now only solBalance needed for validation)
   solBalance: number;
+  // Cross margin modal handler
+  onOpenCrossMarginModal?: () => void;
   // ✅ NEW: Chart ref for immediate position removal
   chartRef?: any;
 }
@@ -94,8 +97,6 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
   getProfitColor,
   getProfitPrefix,
   onPricesUpdated,
-  showToast,
-  hideToast,
   // BalanceSection props
   spotBalance,
   perpBalance,
@@ -107,113 +108,94 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
   onRefreshClosingStatus,
   // Account creation props (now only solBalance needed for validation)
   solBalance,
+  // Cross margin modal handler
+  onOpenCrossMarginModal,
   // ✅ NEW: Chart ref for immediate position removal
   chartRef,
 }) => {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
   const navigation = useAppNavigation();
-  const slideAnim = useRef(new Animated.Value(0)).current;
-  const holdingsOpacity = useRef(new Animated.Value(1)).current; // Opacity for holdings content
-  const perpsOpacity = useRef(new Animated.Value(0)).current; // Opacity for perps content
-  const holdingsSlide = useRef(new Animated.Value(0)).current; // Slight horizontal movement for holdings
-  const perpsSlide = useRef(new Animated.Value(20)).current; // Reduced slide distance for perps (starts off-screen)
-  const [containerWidth, setContainerWidth] = useState(0);
-  const CONTAINER_PADDING = 6; // 3px padding on each side of tabContainer
+  const { showToast, hideToast } = useToast();
 
-  // NEW: BalanceSection animation states
-  const balanceSectionOpacity = useRef(new Animated.Value(0.5)).current; // Start with more opacity to show content clearly
+  // ✅ OPTIMIZED: Use optimized state hook instead of multiple selectors
+  const perpsState = useOptimizedPerpsState({
+    activeTab,
+    spotBalance,
+    perpBalance,
+    balanceSectionLoading
+  });
+
+  // ✅ COORDINATED: Use unified coordinator instead of scattered useEffect hooks
+  const perpsCoordinator = usePerpsCoordinator({
+    walletAddress: perpsState.walletAddress,
+    activeTab,
+    driftServiceReady: perpsState.driftServiceReady,
+    hasDriftUserAccount: perpsState.hasDriftUserAccount
+  });
+  // Animation states
+  const slideAnim = useRef(new Animated.Value(0)).current;
+  const holdingsOpacity = useRef(new Animated.Value(1)).current;
+  const perpsOpacity = useRef(new Animated.Value(0)).current;
+  const holdingsSlide = useRef(new Animated.Value(0)).current;
+  const perpsSlide = useRef(new Animated.Value(20)).current;
+  const [containerWidth, setContainerWidth] = useState(0);
+  const CONTAINER_PADDING = 6;
+
+  // BalanceSection animation states
+  const balanceSectionOpacity = useRef(new Animated.Value(0.5)).current;
   const balanceSectionScale = useRef(new Animated.Value(0.95)).current;
-  const balanceSectionRotateX = useRef(new Animated.Value(90)).current; // Vertical flip from outward (+90° to 0°)
+  const balanceSectionRotateX = useRef(new Animated.Value(90)).current;
   const balanceSectionTranslateY = useRef(new Animated.Value(-10)).current;
   const holdingsContentTranslateY = useRef(new Animated.Value(0)).current;
-
-  // Removed: BalanceSection tab switching animations - now handled internally by BalanceSection
-
   const [shouldShowBalanceSection, setShouldShowBalanceSection] = useState(false);
 
   // Gesture handling state
   const [isGestureActive, setIsGestureActive] = useState(false);
   const isTabSwitching = useRef(false);
 
-  // NEW: Internal account creation state
+  // Account creation state
   const [accountCreationState, setAccountCreationState] = useState({
     isCreating: false,
     step: 'idle' as 'idle' | 'validating' | 'creating' | 'verifying' | 'completed',
     error: null as string | null
   });
 
-  // ✅ Get wallet address from Redux  
-  const walletAddress = useAppSelector(state => state.auth.address);
+  // ✅ OPTIMIZED: Extract stable values from optimized state (removed loading states)
+  const {
+    walletAddress,
+    driftServiceReady,
+    hasDriftUserAccount: hasDriftUserAccountFromService,
+    isDriftInitializing,
+    showBalanceSection,
+    positions,
+    realPositionCount,
+    isLoadingPositions,
+    isPollingActive
+  } = perpsState;
 
-  // Get drift service state from Redux to determine if drift is initializing
-  const isDriftInitializing = useAppSelector(state => state.portfolio.perpBalanceLoading);
+  // Get drift service status for mismatch detection
+  const driftServiceStatus = useAppSelector(selectDriftServiceStatus);
 
-  // ✅ FIXED: Use proper drift service state selectors
-  const driftServiceReady = useAppSelector(selectIsDriftServiceReady);
-  const hasDriftUserAccountFromService = useAppSelector(selectHasDriftUserAccount);
-  
-  // ✅ NEW: Get server-side account status (source of truth for UI)
-  const serverHasAccount = useAppSelector(selectServerDriftAccountStatus);
-
-  // ✅ CENTRALIZED: BalanceSection visibility based ONLY on server API response
-  // This ensures BalanceSection only appears when our server confirms account existence
-  const showBalanceSection = useAppSelector(selectShouldShowBalanceSection);
+  // Enhanced mismatch detection for subtle handling
+  const hasAccountMismatch = useMemo(() => {
+    return showBalanceSection && ( 
+      (driftServiceReady && !hasDriftUserAccountFromService) || 
+      (driftServiceStatus === 'error') || 
+      (!driftServiceReady && !isDriftInitializing && driftServiceStatus !== 'initializing')
+    );
+  }, [showBalanceSection, driftServiceReady, hasDriftUserAccountFromService, driftServiceStatus, isDriftInitializing]);
 
   // Get balance refresh functions
-  const { refreshPerpBalanceOnly, refreshAllData } = useBalanceRefresh();
+  const { refreshPerpBalanceOnly } = useBalanceRefresh();
 
-  // Get markets data for positions - memoized to prevent unnecessary re-renders
-  const { markets } = usePerpsData();
-
-  // Memoize markets to prevent unnecessary re-renders from object recreation
-  const stableMarkets = useMemo(() => markets, [markets]);
-
-  // Get portfolio state for initialization checking
-  const portfolioState = useAppSelector((state) => state.portfolio);
-  const { isInitialized } = portfolioState;
-
-  // ✅ ENHANCED: Always initialize positions hook - let it handle readiness internally
-  const shouldInitializePositions = true; // Always initialize, let hook handle readiness
-
-  // ✅ NEW: Use the enhanced perps positions hook with polling state
+  // ✅ OPTIMIZED: Get positions hook with enhanced state
   const {
     handleClosePosition: handleClosePositionHook,
-    positions,
-    isLoadingPositions,
-    fetchUserPositions: fetchUserPositionsFromHook,
-    realPositionCount,
-    pollingState,
-    positionCount
+    fetchUserPositions: fetchUserPositionsFromHook
   } = usePerpsPositions();
 
-  // ✅ UPDATED: Only show skeleton during initial drift initialization, not for service readiness
-  // BalanceSection should appear regardless of drift service status (it handles its own loading)
-  const showPerpsTabSkeleton = activeTab === 'perps' && isDriftInitializing;
-
-  // Show loading shimmer during initial fetch, but not during active polling
-  const showPositionsLoadingShimmer = activeTab === 'perps' &&
-    driftServiceReady &&
-    hasDriftUserAccountFromService &&
-    pollingState === PollingState.IDLE; // Only show shimmer when not actively polling
-
-  // ✅ REMOVED: PnL modal handling - now fully managed globally
-  // The GlobalPnLModalManager handles all modal logic
-  // This prevents any interference with the global modal state
-
-  // ✅ REMOVED: PnL modal handlers - now fully managed by GlobalPnLModalManager
-
-  // ✅ NEW: Auto-initialization effect for perps data when perps tab is viewed
-  // This ensures consistent behavior whether user navigates directly to PerpsScreen or via Holdings
-  useEffect(() => {
-    if (activeTab === 'perps' && walletAddress) {
-      console.log('🚀 Holdings: Perps tab activated, ensuring comprehensive data refresh');
-      refreshAllData().catch((error) => {
-        console.warn('⚠️ Holdings: Comprehensive data refresh failed:', error);
-        // Don't throw - let component continue functioning
-      });
-    }
-  }, [activeTab, walletAddress, refreshAllData]);
+  // ✅ REMOVED: All scattered useEffect hooks replaced by unified perpsCoordinator
 
   const fetchPositionsWrapper = useCallback(async (forceRefresh: boolean) => {
     try {
@@ -237,56 +219,33 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
     }
   }, [fetchUserPositionsFromHook]);
 
-  // ✅ FIXED: Simplified manual refresh with better debugging
+  // ✅ OPTIMIZED: Simplified manual refresh using coordinator
   const handleRefreshPositions = useCallback(async () => {
-    console.log(`🔄 Holdings: Manual refresh button pressed`, {
-      hasDriftUserAccount,
-      driftServiceReady,
-      isDriftInitializing,
-      walletAddress: walletAddress?.substring(0, 8)
-    });
+    if (!walletAddress) return;
 
-    // ✅ SIMPLIFIED: Only check essential conditions
-    if (!walletAddress) {
-      console.log('⏭️ Holdings: No wallet address, skipping refresh');
-      return;
-    }
+    console.log(`🔄 Holdings: Manual refresh requested`);
 
-    if (!fetchUserPositionsFromHook) {
-      console.log('⏭️ Holdings: No fetchUserPositions function, skipping refresh');
-      return;
-    }
-
-    console.log(`🔄 Holdings: Manual refresh triggered (forcing fresh data)`);
-
-    try {
-      await fetchUserPositionsFromHook(true, 'manual'); // ✅ NEW: Manual source for refresh icon isolation
-      console.log(`✅ Holdings: Manual refresh completed with fresh data`);
-
-      // ✅ NEW: Ensure polling is active after refresh
-      if (positions && positions.length > 0) {
-        const { positionPollingManager } = require('@/shared/services/positionPollingManager');
-        positionPollingManager.ensurePollingActive(walletAddress, positions.length);
-        console.log(`🔄 Holdings: Ensured polling is active for ${positions.length} positions`);
+    // ✅ COORDINATED: Use balance refresh coordinator for manual refresh
+    balanceRefreshCoordinator.requestRefresh(
+      walletAddress,
+      'manual_positions_refresh',
+      'high', // High priority for user-initiated refresh
+      async () => {
+        await fetchUserPositionsFromHook(true, 'manual');
+        if (positions && positions.length > 0) {
+          const { simplePositionPoller } = require('@/shared/services/simplePositionPoller');
+          simplePositionPoller.startPolling(walletAddress, positions.length);
+        }
       }
-    } catch (error) {
-      console.error(`❌ Holdings: Error during manual refresh:`, error);
-    }
-  }, [walletAddress, fetchUserPositionsFromHook, hasDriftUserAccount, driftServiceReady, isDriftInitializing]);
+    );
+  }, [walletAddress, fetchUserPositionsFromHook, positions]);
 
   // ✅ REMOVED: Auto-refresh monitoring and polling state effects
   // All automatic refreshing is now handled by PositionPollingManager
 
-  // Auto-fetch all data on component mount and wallet change
-  useEffect(() => {
-    if (walletAddress && !isInitialized) {
-      console.log('🚀 Holdings: Auto-fetching all portfolio data for wallet:', walletAddress);
-      // Use the comprehensive refresh hook which includes spot and perp data
-      refreshAllData();
-    }
-  }, [walletAddress, isInitialized, refreshAllData]);
+  // ✅ REMOVED: Old scattered initialization effects - now handled by perpsCoordinator
 
-  // Add focus effect to automatically refresh positions when returning to screen and on perps tab
+  // ✅ OPTIMIZED: Keep focus effect for position refresh when returning to screen
   useFocusEffect(
     useCallback(() => {
       if (walletAddress && activeTab === 'perps' && driftServiceReady && hasDriftUserAccountFromService) {
@@ -296,51 +255,39 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
     }, [dispatch, walletAddress, activeTab, driftServiceReady, hasDriftUserAccountFromService])
   );
 
-  // Simple: Fetch positions immediately when drift service becomes ready (regardless of tab)
-  useEffect(() => {
-    if (walletAddress && driftServiceReady) {
-      console.log('🚀 Holdings: Drift service ready - fetching positions immediately');
-      dispatch(fetchUserPositions({ walletAddress, forceRefresh: true, source: 'initial' }));
-    }
-  }, [dispatch, walletAddress, driftServiceReady]);
-
-  // ✅ NEW: Get polling status message for UI feedback (reserved for future use)
+  // ✅ SIMPLIFIED: Basic polling status message 
   const getPollingStatusMessage = useCallback(() => {
     if (!hasDriftUserAccount || !driftServiceReady) return null;
 
-    switch (pollingState) {
-      case PollingState.ORDER_VERIFICATION:
-        return 'Verifying new order...';
-      case PollingState.CLOSE_VERIFICATION:
-        return 'Verifying position closure...';
-      case PollingState.POSITION_MONITORING:
-        return realPositionCount > 0 ? `Monitoring ${realPositionCount} position${realPositionCount > 1 ? 's' : ''}` : null;
-      case PollingState.IDLE:
-      default:
-        return null;
+    if (realPositionCount > 0) {
+      return `Monitoring ${realPositionCount} position${realPositionCount > 1 ? 's' : ''} (100ms)`;
     }
-  }, [pollingState, realPositionCount, hasDriftUserAccount, driftServiceReady]);
+
+    return null;
+  }, [realPositionCount, hasDriftUserAccount, driftServiceReady]);
 
   // Silence unused variable warning - keeping for future UI enhancements
   void getPollingStatusMessage;
 
-  // ✅ NEW: Balance refresh coordination with polling manager
+  // ✅ FIXED: Basic 100ms polling coordination (including optimistic positions)
   useEffect(() => {
-    if (activeTab === 'perps' && realPositionCount > 0) {
-      // Only refresh balance when we have positions and are on perps tab
-      // The position polling will handle position updates automatically
-      console.log('💰 Coordinating balance refresh with position polling');
-    }
-  }, [activeTab, realPositionCount]);
+    const totalPositionCount = positions?.length || 0;
 
-  // NEW: BalanceSection entrance animation trigger with 500ms delay
+    if (totalPositionCount > 0 && walletAddress) {
+      const { simplePositionPoller } = require('@/shared/services/simplePositionPoller');
+      console.log(`🚀 Holdings: Starting 100ms polling for ${totalPositionCount} positions (${realPositionCount} real, ${totalPositionCount - realPositionCount} optimistic)`);
+      simplePositionPoller.startPolling(walletAddress, totalPositionCount);
+    } else if (totalPositionCount === 0 && walletAddress) {
+      const { simplePositionPoller } = require('@/shared/services/simplePositionPoller');
+      console.log(`🛑 Holdings: Stopping 100ms polling (no positions)`);
+      simplePositionPoller.stopPolling(walletAddress);
+    }
+  }, [positions?.length, realPositionCount, walletAddress]);
+
+  // ✅ OPTIMIZED: BalanceSection animation trigger
   useEffect(() => {
     if (showBalanceSection && !shouldShowBalanceSection) {
-      // Account just became available - trigger entrance animation with 500ms delay
-      const timer = setTimeout(() => {
-        setShouldShowBalanceSection(true);
-      }, 500); // 500ms delay for smoother user experience
-
+      const timer = setTimeout(() => setShouldShowBalanceSection(true), 500);
       return () => clearTimeout(timer);
     }
   }, [showBalanceSection, shouldShowBalanceSection]);
@@ -777,7 +724,6 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
                 key={token._stableKey || token.address || index}
                 token={token}
                 index={index}
-                isLast={index === visibleTokens.length - 1}
                 onTokenPress={onTokenPress}
               />
             ))}
@@ -797,11 +743,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
             onPress={onManageTokens}
           >
             <View style={styles.manageTokensIcon}>
-              <View style={styles.listIcon}>
-                <View style={styles.listLine} />
-                <View style={styles.listLine} />
-                <View style={styles.listLine} />
-              </View>
+              <Icons.manage width={16} height={16} />
             </View>
             <Text style={styles.manageTokensText}>{t('home.manageTokens')}</Text>
           </TouchableOpacity>
@@ -838,17 +780,14 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
     navigation.navigate('MainTabs', { screen: 'Perps' });
   }, [navigation]);
 
-  // ✅ NEW: Animation values for smooth transitions
-  const shimmerOpacity = useRef(new Animated.Value(1)).current;
-  const contentOpacity = useRef(new Animated.Value(0)).current;
-  const contentScale = useRef(new Animated.Value(0.95)).current;
+  // ✅ REMOVED: Animation values for shimmer transitions no longer needed
 
   // ✅ NEW: Button text animation values for cross dissolve bottom-to-top sliding
   const buttonTextOpacity = useRef(new Animated.Value(1)).current;
   const buttonTextTranslateY = useRef(new Animated.Value(0)).current;
   const [currentButtonText, setCurrentButtonText] = useState(() => {
     // Initialize with correct text based on SOL balance
-    return solBalance < 0.04 ? 'Insufficient SOL balance' : 'Create Account';
+    return solBalance < 0.04 ? 'Insufficient SOL Balance' : 'Create Account';
   });
 
   // ✅ NEW: Account creation loading animation (ONLY triggered when button is pressed)
@@ -910,7 +849,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
   // ✅ NEW: Handle SOL balance changes for button text (only when not creating account)
   useEffect(() => {
     if (!accountCreationState.isCreating) {
-      const defaultText = solBalance < 0.04 ? 'Insufficient SOL balance' : 'Create Account';
+      const defaultText = solBalance < 0.04 ? 'Insufficient SOL Balance' : 'Create Account';
       if (currentButtonText !== defaultText) {
         animateButtonTextTransition(defaultText);
       }
@@ -946,9 +885,8 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
         return false;
       }
 
-      // ✅ NEW: Suppress transaction notifications during account creation
-      dispatch(suppressTransactionNotifications());
-      console.log('🔕 Suppressed transaction notifications for account creation');
+      // TransactionNotification suppression removed - using CustomToast only
+      console.log('🚀 Starting account creation process');
 
       // Start loading animation with cycling status messages
       setIsShowingLoadingAnimation(true);
@@ -969,11 +907,11 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
 
       // ✅ FIXED: Reset and use ref to persist message index
       messageIndexRef.current = 0;
-      
+
       // Start with first message
       animateButtonTextTransition(loadingMessages[messageIndexRef.current]);
       console.log('🔄 Starting with message:', loadingMessages[messageIndexRef.current]);
-      
+
       // ✅ FIXED: Use ref to ensure message index persists across interval calls
       loadingAnimationTimer.current = setInterval(() => {
         messageIndexRef.current = (messageIndexRef.current + 1) % loadingMessages.length;
@@ -1010,7 +948,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
         if (accountResult?.userAccountTxSig) {
           // Keep cycling animation running until coordination completes
           console.log('🔄 Account created, waiting for coordination...');
-          
+
           // Wait for automatic coordination instead of manual refresh
           await coordinationPromise;
           console.log('✅ Coordination completed');
@@ -1026,30 +964,29 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
           // Success
           animateButtonTextTransition('Account Created! ✅');
           setAccountCreationState({ isCreating: false, step: 'completed', error: null });
-          
-          // ✅ NEW: Re-enable transaction notifications after successful account creation
-          dispatch(enableTransactionNotifications());
-          console.log('🔔 Re-enabled transaction notifications after successful account creation');
-          
+
+          // TransactionNotification removed - using CustomToast only
+          console.log('✅ Account creation completed successfully');
+
           // ✅ NEW: Immediate optimistic update for instant BalanceSection animation
           if (walletAddress) {
             console.log('✨ Holdings: Account created successfully, triggering immediate BalanceSection animation...');
             // 1. Optimistic update for instant UI feedback
             dispatch(updateServerAccountStatus({ hasAccount: true, walletAddress }));
-            
+
             // 2. Confirm with server (in background)
             console.log('🌐 Holdings: Confirming account status with server...');
             dispatch(fetchDriftAccountFromServer(walletAddress));
           }
 
           // Show success toast (only CustomToast will be shown, no TransactionNotification)
-          showToast('Trading account created successfully! You can now deposit and trade.', false, true);
+          showToast('Trading account created successfully!', false, true);
 
           // Reset to normal state after success message
           setTimeout(() => {
             setAccountCreationState({ isCreating: false, step: 'idle', error: null });
             // Reset button text to default
-            const defaultText = solBalance < 0.04 ? 'Insufficient SOL balance' : 'Create Account';
+            const defaultText = solBalance < 0.04 ? 'Insufficient SOL Balance' : 'Create Account';
             animateButtonTextTransition(defaultText);
           }, 2000);
 
@@ -1058,10 +995,9 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
           throw new Error('Account creation failed - no transaction signature returned');
         }
       } catch (serviceError) {
-        // ✅ NEW: Re-enable transaction notifications after service error
-        dispatch(enableTransactionNotifications());
-        console.log('🔔 Re-enabled transaction notifications after service error');
-        
+        // TransactionNotification removed - using CustomToast only
+        console.log('⚠️ Service error during account creation');
+
         // Make sure timer is stopped before throwing
         console.log('❌ Service error: Stopping text cycling animation');
         if (loadingAnimationTimer.current) {
@@ -1072,11 +1008,10 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
       }
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : 'Unknown error occurred';
-      
-      // ✅ NEW: Re-enable transaction notifications after error
-      dispatch(enableTransactionNotifications());
-      console.log('🔔 Re-enabled transaction notifications after account creation error');
-      
+
+      // TransactionNotification removed - using CustomToast only
+      console.log('❌ Account creation error handled');
+
       // Stop loading animation
       console.log('❌ Error occurred: Stopping text cycling animation');
       setIsShowingLoadingAnimation(false);
@@ -1084,21 +1019,21 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
         clearInterval(loadingAnimationTimer.current);
         loadingAnimationTimer.current = null;
       }
-      
+
       // Animate to error state first
       animateButtonTextTransition('Error - Try Again');
-      
+
       setAccountCreationState({
         isCreating: false,
         step: 'idle',
         error: errorMessage
       });
-      
+
       // Reset to normal state after showing error
       setTimeout(() => {
         setAccountCreationState({ isCreating: false, step: 'idle', error: null });
         // Reset button text to default
-        const defaultText = solBalance < 0.04 ? 'Insufficient SOL balance' : 'Create Account';
+        const defaultText = solBalance < 0.04 ? 'Insufficient SOL Balance' : 'Create Account';
         animateButtonTextTransition(defaultText);
       }, 3000);
 
@@ -1117,141 +1052,77 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
     }
   }, [solBalance, showToast, animateButtonTextTransition, dispatch, walletAddress]);
 
-  // ✅ NEW: Animation function for smooth transitions
-  const animateTransition = useCallback((showContent: boolean) => {
-    const duration = 300;
-    const easing = Easing.out(Easing.cubic);
-
-    if (showContent) {
-      // Fade out shimmer and fade in content
-      Animated.parallel([
-        Animated.timing(shimmerOpacity, {
-          toValue: 0,
-          duration: duration * 0.6, // Shimmer fades out faster
-          easing,
-          useNativeDriver: true,
-        }),
-        Animated.sequence([
-          Animated.delay(duration * 0.3), // Start content animation slightly after shimmer starts fading
-          Animated.parallel([
-            Animated.timing(contentOpacity, {
-              toValue: 1,
-              duration: duration * 0.8,
-              easing,
-              useNativeDriver: true,
-            }),
-            Animated.timing(contentScale, {
-              toValue: 1,
-              duration: duration * 0.8,
-              easing,
-              useNativeDriver: true,
-            }),
-          ]),
-        ]),
-      ]).start();
-    } else {
-      // Show shimmer, hide content
-      Animated.parallel([
-        Animated.timing(shimmerOpacity, {
-          toValue: 1,
-          duration: duration * 0.5,
-          easing,
-          useNativeDriver: true,
-        }),
-        Animated.timing(contentOpacity, {
-          toValue: 0,
-          duration: duration * 0.3,
-          easing,
-          useNativeDriver: true,
-        }),
-        Animated.timing(contentScale, {
-          toValue: 0.95,
-          duration: duration * 0.3,
-          easing,
-          useNativeDriver: true,
-        }),
-      ]).start();
-    }
-  }, [shimmerOpacity, contentOpacity, contentScale]);
-
-  // ✅ NEW: Trigger animations based on loading state, but not during polling
-  useEffect(() => {
-    const shouldShowContent = (!isLoadingPositions || pollingState !== PollingState.IDLE) && hasDriftUserAccount && driftServiceReady;
-    animateTransition(shouldShowContent);
-  }, [isLoadingPositions, hasDriftUserAccount, driftServiceReady, pollingState, animateTransition]);
+  // ✅ REMOVED: Animation functions for shimmer transitions no longer needed
 
   // ✅ REMOVED: Conflicting getButtonText system that was overriding cycling animation
 
-  // Memoize the perps positions content - only render when drift service is ready
-  const perpsPositionsContent = useMemo(() => {
-    // 🔍 LOG: Perps positions in Holdings component
-    console.log(`🔍 Holdings.perpsPositionsContent - Perps tab data:`, {
-      showPerpsTabSkeleton,
-      isLoadingPositions,
-      positionsCount: positions?.length || 0,
-      positions: positions?.map(pos => ({
-        marketIndex: pos.marketIndex,
-        market: pos.market,
-        direction: pos.direction,
-        pnlValue: pos.pnlValue,
-        collateral: pos.collateral
-      })) || [],
-      driftServiceReady,
-      isDriftInitializing,
-      dataFlow: 'Redux state → Holdings component → PerpPositionCard'
+  // ✅ OPTIMIZED: Break into smaller, stable memoized pieces
+  const positionMetrics = useMemo(() => ({
+    count: positions?.length || 0,
+    hasPositions: positions && positions.length > 0,
+    isEmpty: !positions || positions.length === 0
+  }), [positions?.length]);
+
+  // ✅ REMOVED: Loading states no longer needed for positions
+
+  // ✅ NEW: Handle position card press for navigation to PerpsScreen
+  const handlePositionCardPress = useCallback((market: string, marketIndex: number) => {
+    console.log('🎯 Holdings: Position card pressed, navigating to PerpsScreen:', {
+      market,
+      marketIndex,
+      timestamp: Date.now()
     });
 
-    // Show skeleton during drift initialization
-    if (showPerpsTabSkeleton) {
-      return (
-        <View style={styles.tokensContainer}>
-          <PerpsCashShimmer />
-          <HoldingsListShimmer />
-        </View>
-      );
-    }
+    // Navigate to PerpsScreen with the specific market pre-selected
+    (navigation as any).navigate('MainTabs', {
+      screen: 'Perps',
+      params: {
+        preSelectedMarket: market,
+        preSelectedMarketIndex: marketIndex
+      }
+    });
 
-    // ✅ ENHANCED: Show shimmer during manual refresh or initial fetch, but not during polling
-    if (showPositionsLoadingShimmer && (!positions || positions.length === 0) && pollingState === PollingState.IDLE) {
-      return <HoldingsListShimmer />;
-    }
+    console.log('✅ Holdings: Navigation called with params:', {
+      preSelectedMarket: market,
+      preSelectedMarketIndex: marketIndex
+    });
+  }, [navigation]);
 
-    if (positions && positions.length > 0) {
-      return (
-        <View style={[styles.perpPositionCard, { flex: 1 }]}>
-          {positions.map((position: any, index: number) => (
-            <PerpPositionCard
-              key={`${position.marketIndex}-${position.direction}${position.isOptimistic ? `-opt-${position.optimisticId || Date.now()}` : '-real'}`}
-              position={position}
-              index={index}
-              isLast={index === positions.length - 1}
-              onClosePosition={(marketIndex) => {
-                console.log('🟠 Holdings: onClosePosition called with marketIndex:', marketIndex, 'position:', position.market);
-                return onClosePosition(marketIndex, position);
-              }}
-              formatUsd={formatUsd}
-              getProfitColor={getProfitColor}
-              getProfitPrefix={getProfitPrefix}
-              onPricesUpdated={onPricesUpdated}
-              showToast={showToast}
-              hideToast={hideToast}
-              positions={positions}
-              fetchPositions={fetchPositionsWrapper}
-              refreshPerpBalance={refreshPerpBalanceOnly}
-              closingStatus={getClosingStatusForPosition(position.marketIndex)}
-              onDismissClosingStatus={onDismissClosingStatus}
-              onRefreshClosingStatus={onRefreshClosingStatus}
-              isAutoRefreshing={isDriftInitializing} // Assuming isAutoRefreshing is true when drift is initializing
-              chartRef={chartRef} // ✅ NEW: Pass chart ref for immediate position removal
-            />
-          ))}
-        </View>
-      );
-    }
+  // ✅ STABLE: Position list rendering with minimal dependencies
+  const positionCards = useMemo(() =>
+    positions?.map((position: any, index: number) => (
+      <PerpPositionCard
+        key={`${position.marketIndex}-${position.direction}${position.isOptimistic ? `-opt-${position.optimisticId || Date.now()}` : '-real'}`}
+        position={position}
+        index={index}
+        isLast={index === positions.length - 1}
+        onClosePosition={(marketIndex) => onClosePosition(marketIndex, position)}
+        formatUsd={formatUsd}
+        getProfitColor={getProfitColor}
+        getProfitPrefix={getProfitPrefix}
+        onPricesUpdated={onPricesUpdated}
+        showToast={showToast}
+        hideToast={hideToast}
+        positions={positions}
+        fetchPositions={fetchPositionsWrapper}
+        refreshPerpBalance={refreshPerpBalanceOnly}
+        closingStatus={getClosingStatusForPosition(position.marketIndex)}
+        onDismissClosingStatus={onDismissClosingStatus}
+        onRefreshClosingStatus={onRefreshClosingStatus}
+        isAutoRefreshing={isDriftInitializing}
+        chartRef={chartRef}
+        onCardPress={handlePositionCardPress}
+      />
+    )) || [],
+    [positions, onClosePosition, formatUsd, getProfitColor, getProfitPrefix, onPricesUpdated, showToast, hideToast, fetchPositionsWrapper, refreshPerpBalanceOnly, getClosingStatusForPosition, onDismissClosingStatus, onRefreshClosingStatus, isDriftInitializing, chartRef, handlePositionCardPress]
+  );
 
-    // ✅ ENHANCED: Better handling of loading vs empty states, but not during polling
-    if (showPositionsLoadingShimmer && pollingState === PollingState.IDLE) {
-      return <HoldingsListShimmer />;
+  // ✅ SIMPLIFIED: Final content assembly without loading shimmers
+  const perpsPositionsContent = useMemo(() => {
+    // ✅ REMOVED: No loading shimmers for positions
+
+    if (positionMetrics.hasPositions) {
+      return <View style={[styles.perpPositionCard, { flex: 1 }]}>{positionCards}</View>;
     }
 
     return (
@@ -1262,48 +1133,94 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
         </Text>
         {driftAvailableCollateral === 0 && (
           <Text style={{
-            fontSize: TYPOGRAPHY.size.xs,
+            fontSize: TYPOGRAPHY.size.xxs,
             color: COLORS.greyMid,
             fontFamily: TYPOGRAPHY.fontFamily,
             fontWeight: TYPOGRAPHY.weights.regular,
             textAlign: 'center',
-            marginHorizontal: 20,
             marginTop: 4,
-            lineHeight: TYPOGRAPHY.lineHeight.xs
           }}>
-            Deposit funds into perps account to start trading
+            Deposit funds to start trading
           </Text>
         )}
         <UnifiedButton
           variant={ButtonVariant.PRIMARY}
           title={driftAvailableCollateral === 0 ? "Start Trading - Add Funds" : "Make a trade"}
           onPress={driftAvailableCollateral === 0 ? onDriftDeposit : handleMakeTrade}
-          style={[
-            driftAvailableCollateral === 0 && { marginTop: 8 }
-          ]}
+          style={[driftAvailableCollateral === 0 && { marginTop: 8 }]}
           hapticFeedback={true}
         />
       </View>
     );
-  }, [showPerpsTabSkeleton, isLoadingPositions, positions, onClosePosition, formatUsd, getProfitColor, getProfitPrefix, onPricesUpdated, showToast, hideToast, fetchPositionsWrapper, refreshPerpBalanceOnly, getClosingStatusForPosition, onDismissClosingStatus, onRefreshClosingStatus, isDriftInitializing, handleMakeTrade, driftAvailableCollateral, onDriftDeposit]);
+  }, [positionMetrics.hasPositions, positionCards, driftAvailableCollateral, onDriftDeposit, handleMakeTrade]);
 
   // Memoize the perps tab content
   const perpsTabContent = useMemo(() => {
-    // Show skeleton during drift initialization
-    if (showPerpsTabSkeleton) {
-      return (
-        <View style={styles.perpsContent}>
-          <PerpsCashShimmer />
-          <HoldingsListShimmer />
-        </View>
-      );
-    }
+    // ✅ REMOVED: No loading skeleton for perps tab
 
     return (
       <View style={[styles.perpsContent, { flex: 1 }]}>
         {/* Account Creation or Positions Section */}
         {walletAddress && (
-          !hasDriftUserAccount && driftServiceReady ? (
+          hasAccountMismatch ? (
+            // ✅ PRIORITY: Show account mismatch message when server/service disagree
+            <View style={styles.noPositionsCard}>
+              <BlurView intensity={30} tint="dark" style={styles.noPositionsContainer}>
+                <Image source={meanPluto} style={styles.noPositionsImage} />
+                <Text style={styles.noPositionsTitle}>Account Connection Issue</Text>
+                <Text style={[styles.createAccountDescription, { 
+                  color: COLORS.greyMid, 
+                  fontSize: TYPOGRAPHY.size.xs,
+                  textAlign: 'center',
+                  marginTop: 8,
+                  lineHeight: TYPOGRAPHY.lineHeight.xs
+                }]}>
+                  We couldn't load your account. Please restart the app — don't worry, your funds are completely safe.
+                </Text>
+              </BlurView>
+            </View>
+          ) : !driftServiceReady ? (
+            // Show shimmer while drift service is initializing (only when no account mismatch)
+            <View style={[styles.noPositionsCard, { flex: 1 }]}>
+              <BlurView intensity={20} tint="dark" style={[styles.noPositionsContainer, { flex: 1 }]}>
+                <View style={{
+                  justifyContent: 'center',
+                  alignItems: 'center',
+                  flex: 1,
+                  gap: 16
+                }}>
+                  {/* Icon shimmer */}
+                  <View style={{
+                    width: 60,
+                    height: 60,
+                    borderRadius: 30,
+                    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+                    overflow: 'hidden'
+                  }}>
+                    <Shimmer width={60} height={60} borderRadius={30} />
+                  </View>
+
+                  {/* Title shimmer */}
+                  <View style={{ alignItems: 'center', gap: 8 }}>
+                    <Shimmer width={140} height={16} borderRadius={8} />
+                    <Shimmer width={180} height={12} borderRadius={6} />
+                  </View>
+
+                  {/* Button shimmer */}
+                  <View style={{
+                    width: 160,
+                    height: 44,
+                    borderRadius: 22,
+                    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+                    overflow: 'hidden',
+                    marginTop: 8
+                  }}>
+                    <Shimmer width={160} height={44} borderRadius={22} />
+                  </View>
+                </View>
+              </BlurView>
+            </View>
+          ) : !hasDriftUserAccount ? (
             // Show Create Account section when no account exists - styled like no positions card
             <View style={styles.noPositionsCard}>
               <BlurView intensity={20} tint="dark" style={styles.createAccountContainer}>
@@ -1332,10 +1249,10 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
                     scaleOnPress: true
                   }}
                   customStates={[
-                    { id: 'checking', text: 'Checking Requirements...', duration: 1500, hapticFeedback: true, style: { animation: 'slide', direction: 'up', easing: Easing.out(Easing.quad) }},
-                    { id: 'preparing', text: 'Preparing Account...', duration: 1500, hapticFeedback: true, style: { animation: 'slide', direction: 'up', easing: Easing.out(Easing.quad) }},
-                    { id: 'creating', text: 'Creating Account...', duration: 1800, hapticFeedback: true, style: { animation: 'slide', direction: 'up', easing: Easing.out(Easing.quad) }},
-                    { id: 'finalizing', text: 'Finalizing Setup...', duration: 1200, hapticFeedback: false, style: { animation: 'slide', direction: 'up', easing: Easing.out(Easing.quad) }}
+                    { id: 'checking', text: 'Checking Requirements...', duration: 1500, hapticFeedback: true, style: { animation: 'slide', direction: 'up', easing: Easing.out(Easing.quad) } },
+                    { id: 'preparing', text: 'Preparing Account...', duration: 1500, hapticFeedback: true, style: { animation: 'slide', direction: 'up', easing: Easing.out(Easing.quad) } },
+                    { id: 'creating', text: 'Creating Account...', duration: 1800, hapticFeedback: true, style: { animation: 'slide', direction: 'up', easing: Easing.out(Easing.quad) } },
+                    { id: 'finalizing', text: 'Finalizing Setup...', duration: 1200, hapticFeedback: false, style: { animation: 'slide', direction: 'up', easing: Easing.out(Easing.quad) } }
                   ]}
                   hapticFeedback={true}
                 />
@@ -1343,72 +1260,15 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
             </View>
           ) : hasDriftUserAccount ? (
             <View style={{ flex: 1, position: 'relative' }}>
-              {/* ✅ SHIMMER LAYER: Always render but animate opacity, hide during polling */}
-              <Animated.View
-                style={[
-                  {
-                    position: 'absolute',
-                    top: 0,
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    opacity: shimmerOpacity,
-                    zIndex: isLoadingPositions && (!positions || positions.length === 0) && pollingState === PollingState.IDLE ? 2 : 0,
-                  }
-                ]}
-                pointerEvents={isLoadingPositions && (!positions || positions.length === 0) && pollingState === PollingState.IDLE ? 'auto' : 'none'}
-              >
-                <View style={[styles.positionsSection, { backgroundColor: 'transparent', flex: 1 }]}>
-                  <View style={styles.cashHeader}>
-                    <Text style={styles.cashTitle}>Open Positions</Text>
-                    <TouchableOpacity
-                      style={styles.refreshButton}
-                      onPress={handleRefreshPositions}
-                      disabled={isLoadingPositions}
-                    >
-                      <Text style={[
-                        styles.refreshButtonText,
-                        { color: isLoadingPositions ? COLORS.greyMid : COLORS.brandPrimary }
-                      ]}>
-                        ↻
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
-                  <View style={{ marginTop: 16, flex: 1 }}>
-                    <HoldingsListShimmer />
-                  </View>
-                </View>
-              </Animated.View>
+              {/* ✅ REMOVED: No loading shimmers for positions section */}
 
-              {/* ✅ CONTENT LAYER: Animated content that appears when loading completes or during polling */}
-              <Animated.View
-                style={[
-                  {
-                    flex: 1,
-                    opacity: contentOpacity,
-                    transform: [{ scale: contentScale }],
-                    zIndex: (!isLoadingPositions || pollingState !== PollingState.IDLE) ? 2 : 0,
-                  }
-                ]}
-                pointerEvents={(!isLoadingPositions || pollingState !== PollingState.IDLE) ? 'auto' : 'none'}
-              >
+              {/* ✅ CONTENT LAYER: Always visible content with no loading animations */}
+              <View style={{ flex: 1 }}>
                 {positions && positions.length > 0 ? (
                   // Show Open Positions section when there are positions
                   <View style={[styles.positionsSection, { backgroundColor: 'transparent', flex: 1 }]}>
                     <View style={styles.cashHeader}>
                       <Text style={styles.cashTitle}>Open Positions</Text>
-                      <TouchableOpacity
-                        style={styles.refreshButton}
-                        onPress={handleRefreshPositions}
-                        disabled={isLoadingPositions}
-                      >
-                        <Text style={[
-                          styles.refreshButtonText,
-                          { color: isLoadingPositions ? COLORS.greyMid : COLORS.brandPrimary }
-                        ]}>
-                          ↻
-                        </Text>
-                      </TouchableOpacity>
                     </View>
 
                     <View style={{ marginTop: 16, flex: 1 }}>
@@ -1416,7 +1276,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
                     </View>
                   </View>
                 ) : (
-                  // Show "No open positions" card when not loading and there are no positions
+                  // Show no positions content (account mismatch handled at top level)
                   <View style={styles.noPositionsCard}>
                     <BlurView intensity={30} tint="dark" style={styles.noPositionsContainer}>
                       <Image source={meanPluto} style={styles.noPositionsImage} />
@@ -1430,12 +1290,10 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
                           fontFamily: TYPOGRAPHY.fontFamily,
                           fontWeight: TYPOGRAPHY.weights.regular,
                           textAlign: 'center',
-                          marginHorizontal: 20,
-                          marginTop: 4,
                           marginBottom: 8,
                           lineHeight: TYPOGRAPHY.lineHeight.xs
                         }}>
-                          Deposit funds into perps account to start trading
+                          Deposit funds to start trading
                         </Text>
                       )}
                       <UnifiedButton
@@ -1450,21 +1308,46 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
                     </BlurView>
                   </View>
                 )}
-              </Animated.View>
+              </View>
             </View>
           ) : null
         )}
       </View>
     );
-  }, [showPerpsTabSkeleton, walletAddress, hasDriftUserAccount, driftServiceReady, isLoadingPositions, positions, handleRefreshPositions, perpsPositionsContent, handleMakeTrade, shimmerOpacity, contentOpacity, contentScale, driftAvailableCollateral, onDriftDeposit]);
+  }, [
+    // ✅ OPTIMIZED: Minimal stable dependencies (removed loading states)
+    walletAddress,
+    hasDriftUserAccount,
+    driftServiceReady,
+    hasAccountMismatch, // ✅ NEW: Added for account mismatch detection
+    positionMetrics.count, // Stable count only
+    perpsPositionsContent, // Pre-optimized content
+    driftAvailableCollateral,
+  ]);
 
   return (
     <View style={styles.additionalTokensSection}>
       {/* Tab Navigation */}
       <View
-        style={[styles.tabContainer, {position: 'relative'}]}
+        style={[styles.tabContainer, { position: 'relative' }]}
         onLayout={handleLayout}>
-        <Animated.View style={[styles.activeTab, animatedStyle]} />
+        <Animated.View style={[styles.activeTab, animatedStyle]}>
+          {/* Left to Right Gradient Shine */}
+          <LinearGradient
+            colors={[
+              'rgba(255, 255, 255, 0.15)',
+              'rgba(255, 255, 255, 0.08)',
+              'rgba(255, 255, 255, 0.03)',
+              'rgba(255, 255, 255, 0.03)',
+              'rgba(255, 255, 255, 0.08)',
+              'rgba(255, 255, 255, 0.15)'
+            ]}
+            locations={[0, 0.2, 0.4, 0.6, 0.8, 1]}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 0 }}
+            style={styles.tabButtonFullShineGradient}
+          />
+        </Animated.View>
         <TouchableOpacity
           style={styles.tab}
           onPress={() => {
@@ -1510,7 +1393,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
         maxPointers={1}
         avgTouches={false}
         enabled={true}>
-        <View style={{flex: 1, position: 'relative'}}>
+        <View style={{ flex: 1, position: 'relative' }}>
           {/* Conditional BalanceSection - Only when user has drift account */}
           {shouldShowBalanceSection && (
             <Animated.View
@@ -1542,10 +1425,12 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
                 onCreateAccount={
                   !hasDriftUserAccount ? handleCreateAccountDirectly : undefined
                 }
+                onOpenCrossMarginModal={onOpenCrossMarginModal}
                 isCreatingAccount={accountCreationState.isCreating}
                 accountCreationStep={accountCreationState.step}
                 solBalance={solBalance}
                 driftServiceReady={driftServiceReady}
+                hasAccountMismatch={hasAccountMismatch}
                 // NEW: Gesture support props
                 isGestureActive={isGestureActive}
                 gestureProgress={gestureProgress}
@@ -1594,6 +1479,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
                     accountCreationStep={accountCreationState.step}
                     solBalance={solBalance}
                     driftServiceReady={driftServiceReady}
+                    hasAccountMismatch={hasAccountMismatch}
                     isGestureActive={false}
                     gestureProgress={0}
                   />
@@ -1621,6 +1507,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
                     accountCreationStep={accountCreationState.step}
                     solBalance={solBalance}
                     driftServiceReady={driftServiceReady}
+                    hasAccountMismatch={hasAccountMismatch}
                     isGestureActive={false}
                     gestureProgress={0}
                   />

@@ -18,6 +18,8 @@ import { TokenInfo } from '@/modules/data-module';
 
 import WalletScreen from '@/modules/moonpay/screens/WalletScreen';
 import { DeleteAccountConfirmationScreen, IntroScreen, LoginScreen, InviteCodeScreen, WebViewScreen, QrScannerScreen, ReferralScreen, SettingsScreen } from '@/screens';
+import UserInviteCodeScreen from '@/screens/UserInviteCodeScreen';
+import ManageWalletScreen from '@/screens/Common/ManageWalletScreen';
 import BrowserScreen from '@/screens/Common/BrowserScreen';
 import WalletCustomizeScreen from '@/screens/Common/WalletCustomizeScreen';
 import { StopLossScreen } from '@/screens/perps';
@@ -27,6 +29,7 @@ export type RootStackParamList = {
   IntroScreen: undefined;
   LoginOptions: undefined;
   InviteCodeScreen: undefined;
+  UserInviteCodeScreen: undefined;
   MainTabs: undefined;
   CoinDetailPage: undefined;
   Blink: undefined;
@@ -98,6 +101,7 @@ export type RootStackParamList = {
     existingTakeProfit?: number;
   };
   SettingsScreen: undefined;
+  ManageWalletScreen: undefined;
 };
 
 const Stack = createStackNavigator<RootStackParamList>();
@@ -275,6 +279,22 @@ export default function RootNavigator() {
               gestureEnabled: true,
             }}
           />
+          <Stack.Screen
+            name="ManageWalletScreen"
+            component={ManageWalletScreen}
+            options={{
+              ...TransitionPresets.SlideFromRightIOS,
+              gestureEnabled: true,
+            }}
+          />
+          <Stack.Screen
+            name="UserInviteCodeScreen"
+            component={UserInviteCodeScreen}
+            options={{
+              ...TransitionPresets.SlideFromRightIOS,
+              gestureEnabled: true,
+            }}
+          />
         </>
       );
     } else {
@@ -327,11 +347,6 @@ export default function RootNavigator() {
         cardStyle: {
           overflow: isDrawerVisible ? 'hidden' : 'visible',
           borderRadius: isDrawerVisible ? 18 : 0,
-        },
-        // Some RN versions require sceneContainerStyle for clipping
-        // This helps ensure the card's content is clipped to the rounded card
-        sceneContainerStyle: {
-          overflow: isDrawerVisible ? 'hidden' : 'visible',
         },
       }}
     >

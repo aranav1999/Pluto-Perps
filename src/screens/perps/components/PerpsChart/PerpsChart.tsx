@@ -69,7 +69,7 @@ const PerpsChart = React.memo(forwardRef<TradingViewChartRef, PerpsChartProps>((
             // Remove key to prevent component remount - symbol change will be handled internally
             symbol={selectedMarket.ticker_id}
             marketType="perp"
-            height={400}
+            height={600}
             theme="dark"
             timeframe={chartTimeframe}
             showOrderBook={false}

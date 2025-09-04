@@ -336,16 +336,28 @@ export const usePerpsBalances = () => {
 
       console.log('📤 Enhanced executeDepositFlow completed with result:', result);
       
-      // ✅ ANALYTICS: Track funding operation (re-render safe - only fires once per deposit)
-      analytics.trackPerpsTradeAction({
+      // ✅ ANALYTICS: Track funding operation with enhanced volume metrics
+      analytics.trackEnhancedPerpsTradeAction({
         action: 'deposit',
         market_symbol: 'FUNDING', // Special marker for funding operations
-        amount_usd: amount,
+        amount_usd: amount, // Legacy field for backward compatibility
         success: result.success,
         execution_time_ms: Date.now() - depositStartTime,
         user_portfolio_value: perpBalance, // Current balance before deposit
         error_type: result.success ? undefined : 'other',
         error_message: result.success ? undefined : 'Deposit flow failed',
+        
+        // ✅ NEW: Enhanced Volume Metrics (for deposits, no leverage involved)
+        base_volume_usd: amount,           // Actual USD deposited
+        leveraged_volume_usd: amount,      // Same as base for deposits (no leverage)
+        leverage_multiplier: 1,            // No leverage on deposits
+        
+        // ✅ NEW: Performance Metrics
+        order_fill_time_ms: Date.now() - depositStartTime,
+        portfolio_percentage_risked: perpBalance > 0 ? (amount / perpBalance) * 100 : 100, // % portfolio increase
+        
+        // ✅ NEW: User Behavior Metrics
+        trade_automation_level: 'manual', // All deposits are manual
       });
       
       return result.success;
@@ -353,15 +365,27 @@ export const usePerpsBalances = () => {
     } catch (error) {
       console.error('❌ Enhanced handleDeposit error:', error);
       
-      // ✅ ANALYTICS: Track deposit error (re-render safe - only fires once per error)
-      analytics.trackPerpsTradeAction({
+      // ✅ ANALYTICS: Track deposit error with enhanced metrics
+      analytics.trackEnhancedPerpsTradeAction({
         action: 'deposit',
         market_symbol: 'FUNDING',
-        amount_usd: amount,
+        amount_usd: amount, // Legacy field for backward compatibility
         success: false,
         execution_time_ms: Date.now() - depositStartTime,
         error_type: error instanceof Error && error.message.toLowerCase().includes('network') ? 'network' : 'user_error',
         error_message: error instanceof Error ? error.message : String(error),
+        
+        // ✅ NEW: Enhanced Volume Metrics (for deposits, no leverage involved)
+        base_volume_usd: amount,           // Actual USD attempted to deposit
+        leveraged_volume_usd: amount,      // Same as base for deposits (no leverage)
+        leverage_multiplier: 1,            // No leverage on deposits
+        
+        // ✅ NEW: Performance Metrics
+        order_fill_time_ms: Date.now() - depositStartTime,
+        portfolio_percentage_risked: perpBalance > 0 ? (amount / perpBalance) * 100 : 100, // % portfolio attempted increase
+        
+        // ✅ NEW: User Behavior Metrics
+        trade_automation_level: 'manual', // All deposits are manual
       });
       
       // Re-throw to let the UI handle error parsing
@@ -428,29 +452,53 @@ export const usePerpsBalances = () => {
           finalAmountLamports: result.finalAmountLamports?.toString()
         });
         
-        // ✅ ANALYTICS: Track successful withdrawal (re-render safe - only fires once per withdrawal)
-        analytics.trackPerpsTradeAction({
+        // ✅ ANALYTICS: Track successful withdrawal with enhanced volume metrics
+        analytics.trackEnhancedPerpsTradeAction({
           action: 'withdraw',
           market_symbol: 'FUNDING', // Special marker for funding operations
-          amount_usd: usdAmount,
+          amount_usd: usdAmount, // Legacy field for backward compatibility
           success: true,
           execution_time_ms: Date.now() - withdrawStartTime,
           user_portfolio_value: perpBalance, // Balance before withdrawal
+          
+          // ✅ NEW: Enhanced Volume Metrics (for withdrawals, no leverage involved)
+          base_volume_usd: usdAmount,        // Actual USD withdrawn
+          leveraged_volume_usd: usdAmount,   // Same as base for withdrawals (no leverage)
+          leverage_multiplier: 1,            // No leverage on withdrawals
+          
+          // ✅ NEW: Performance Metrics
+          order_fill_time_ms: Date.now() - withdrawStartTime,
+          portfolio_percentage_risked: perpBalance > 0 ? (usdAmount / perpBalance) * 100 : 0, // % portfolio decrease
+          
+          // ✅ NEW: User Behavior Metrics
+          trade_automation_level: 'manual', // All withdrawals are manual
         });
         
         return true;
       } else {
         console.error('❌ Enhanced withdrawal failed:', result.error);
         
-        // ✅ ANALYTICS: Track withdrawal failure (re-render safe - only fires once per error)
-        analytics.trackPerpsTradeAction({
+        // ✅ ANALYTICS: Track withdrawal failure with enhanced metrics
+        analytics.trackEnhancedPerpsTradeAction({
           action: 'withdraw',
           market_symbol: 'FUNDING',
-          amount_usd: usdAmount,
+          amount_usd: usdAmount, // Legacy field for backward compatibility
           success: false,
           execution_time_ms: Date.now() - withdrawStartTime,
           error_type: 'other',
           error_message: result.error || 'Withdrawal failed',
+          
+          // ✅ NEW: Enhanced Volume Metrics (for withdrawals, no leverage involved)
+          base_volume_usd: usdAmount,        // Actual USD attempted to withdraw
+          leveraged_volume_usd: usdAmount,   // Same as base for withdrawals (no leverage)
+          leverage_multiplier: 1,            // No leverage on withdrawals
+          
+          // ✅ NEW: Performance Metrics
+          order_fill_time_ms: Date.now() - withdrawStartTime,
+          portfolio_percentage_risked: perpBalance > 0 ? (usdAmount / perpBalance) * 100 : 0, // % portfolio attempted decrease
+          
+          // ✅ NEW: User Behavior Metrics
+          trade_automation_level: 'manual', // All withdrawals are manual
         });
         
         // Throw error with proper context
@@ -460,15 +508,27 @@ export const usePerpsBalances = () => {
     } catch (error) {
       console.error('❌ Error in enhanced handleWithdraw:', error);
       
-      // ✅ ANALYTICS: Track withdrawal error (re-render safe - only fires once per error)
-      analytics.trackPerpsTradeAction({
+      // ✅ ANALYTICS: Track withdrawal error with enhanced metrics
+      analytics.trackEnhancedPerpsTradeAction({
         action: 'withdraw',
         market_symbol: 'FUNDING',
-        amount_usd: usdAmount,
+        amount_usd: usdAmount, // Legacy field for backward compatibility
         success: false,
         execution_time_ms: Date.now() - withdrawStartTime,
         error_type: error instanceof Error && error.message.toLowerCase().includes('network') ? 'network' : 'user_error',
         error_message: error instanceof Error ? error.message : String(error),
+        
+        // ✅ NEW: Enhanced Volume Metrics (for withdrawals, no leverage involved)
+        base_volume_usd: usdAmount,        // Actual USD attempted to withdraw
+        leveraged_volume_usd: usdAmount,   // Same as base for withdrawals (no leverage)
+        leverage_multiplier: 1,            // No leverage on withdrawals
+        
+        // ✅ NEW: Performance Metrics
+        order_fill_time_ms: Date.now() - withdrawStartTime,
+        portfolio_percentage_risked: perpBalance > 0 ? (usdAmount / perpBalance) * 100 : 0, // % portfolio attempted decrease
+        
+        // ✅ NEW: User Behavior Metrics
+        trade_automation_level: 'manual', // All withdrawals are manual
       });
       
       // Re-throw with preserved error details

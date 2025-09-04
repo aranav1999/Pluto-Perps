@@ -5,11 +5,12 @@ import TYPOGRAPHY from '@/assets/typography';
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: COLORS.background,
+    backgroundColor: COLORS.backgroundHomeScreen,
   },
   scrollContainer: {
     flexGrow: 1,
     paddingBottom: 180, // Extra space for fixed trade slider
+    marginTop: 110,
   },
   chartSection: {
     flex: 1,

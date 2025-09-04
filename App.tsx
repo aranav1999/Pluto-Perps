@@ -20,14 +20,15 @@ import { PrivyProvider } from '@privy-io/expo';
 import { PrivyElements } from '@privy-io/expo/ui';
 import { PostHogProvider } from 'posthog-react-native';
 
-import TransactionNotification from './src/core/shared-ui/TransactionNotification';
 import CustomToast from './src/shared/components/CustomToast';
+import MultiToastManager from './src/shared/components/MultiToastManager';
 import NotificationTokenManager from './src/shared/components/NotificationTokenManager';
 import { GlobalPnLModalManager } from './src/shared/components';
 import { DrawerProvider } from './src/shared/contexts/DrawerContext';
 import DrawerTransformContainer from './src/shared/components/DrawerTransformContainer';
 import { PrivacyBlurOverlayManager } from './src/shared/components/PrivacyBlurOverlay';
-import AutoUpdateManager from './src/shared/components/AutoUpdateManager';
+import UpdateToastManager from './src/shared/components/UpdateToastManager';
+import TradingViewPreloader from './src/shared/components/TradingViewPreloader';
 
 import { DefaultCustomizationConfig } from '@/shared/config';
 import { CustomizationProvider } from '@/shared/config/CustomizationProvider';
@@ -47,14 +48,15 @@ import { driftBackgroundInitializer } from './src/shared/services/driftBackgroun
 // Import i18n configuration
 import './src/shared/i18n';
 
+// Import auth initializer
+import { AuthInitializer } from './src/shared/services/authInitializer';
+
+// ✅ NEW: Initialize unified WebSocket manager
+import { unifiedWebSocketManager } from './src/shared/services/unifiedWebSocketManager';
+
 import * as Linking from 'expo-linking';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { referralService } from '@/modules/referral';
 import { ToastProvider, useToast } from './src/shared/contexts/ToastContext';
-import { biometricAuthService } from './src/shared/services/biometricAuthService';
-// ✅ ULTRA-FAST: Import Privy cache management
-import { setPrivyCacheClearCallback } from './src/shared/state/auth/reducer';
-import { clearCachedPrivyProvider } from './src/modules/wallet-providers/hooks/useWallet';
 import AppStateHandler from './src/shared/components/AppStateHandler';
 
 // Loading component for PersistGate
@@ -82,45 +84,86 @@ const SwapCacheManager = () => {
   return null;
 };
 
-// Component that handles service initialization (must be inside Privy provider)
+// ✅ PERFORMANCE: Progressive service initialization (UI first, services after)
 const ServiceInitializer = () => {
   useEffect(() => {
-    const initServices = async () => {
+    const initCriticalServices = async () => {
       try {
-        console.log('🔐 Privy initialized, starting other services...');
+        console.log('🔐 Privy initialized, starting critical services...');
 
-        // ✅ ULTRA-FAST: Register Privy provider cache clear callback
-        setPrivyCacheClearCallback(clearCachedPrivyProvider);
-        console.log('⚡ ULTRA-FAST: Privy cache clear callback registered');
-
-        // Start drift background initialization after Privy is ready
-        driftBackgroundInitializer.startBackgroundInit();
-        console.log('🚀 Drift background initialization started');
-
-        // Set the store in data prefetch service
+        // ✅ PHASE 1: Critical UI Services (immediate)
         dataPrefetchService.setStore(store);
 
-        // Initialize swap data cache first (preload tokens)
-        await swapDataCache.initialize();
-        console.log('🔄 Swap data cache ready');
+        // Initialize authentication system - critical for API calls
+        try {
+          await AuthInitializer.initialize();
+          console.log('🔐 Phase 1: Authentication system ready');
+        } catch (error) {
+          console.warn('⚠️ Phase 1: Authentication initialization failed:', error);
+        }
 
-        // Then initialize notifications
-        await notificationService.initialize();
-        console.log('🔔 Notification service ready');
+        console.log('⚡ Phase 1: Critical services ready');
 
-        // Drift initialization now happens in background
+        // ✅ PHASE 2: User Experience Services (after UI renders)
+        const { InteractionManager } = require('react-native');
+        InteractionManager.runAfterInteractions(async () => {
+          try {
+            // Initialize swap data cache for better UX
+            await swapDataCache.initialize();
+            console.log('🔄 Phase 2: Swap data cache ready');
+
+            // Initialize notifications
+            await notificationService.initialize();
+            console.log('🔔 Phase 2: Notification service ready');
+
+          } catch (error) {
+            console.warn('⚠️ Phase 2 service initialization failed:', error);
+          }
+        });
+
+        // ✅ PHASE 3: Background Services (defer to avoid blocking)
+        setTimeout(() => {
+          const { InteractionManager: InteractionManager2 } = require('react-native');
+          InteractionManager2.runAfterInteractions(async () => {
+            try {
+              // Start drift background initialization (non-blocking)
+              driftBackgroundInitializer.startBackgroundInit();
+              console.log('🚀 Phase 3: Drift background initialization started');
+
+              // Initialize WebSocket manager (non-critical)
+              try {
+                if (__DEV__) {
+                  console.log('🔌 Phase 3: WebSocket manager initializing');
+                }
+                await unifiedWebSocketManager.connect();
+                console.log('🔌 Phase 3: WebSocket manager ready');
+              } catch (error) {
+                console.warn('⚠️ WebSocket manager initialization deferred:', error);
+              }
+            } catch (error) {
+              console.warn('⚠️ Phase 3 service initialization failed:', error);
+            }
+          });
+        }, 1000); // 1 second delay to ensure UI is fully rendered
+
       } catch (error) {
-        console.error('❌ Failed to initialize services:', error);
+        console.error('❌ Critical service initialization failed:', error);
       }
     };
 
-    initServices();
+    initCriticalServices();
 
-    // Cleanup on unmount
+    // ✅ PERFORMANCE: Optimized cleanup
     return () => {
-      swapDataCache.cleanup();
-      notificationService.cleanup();
-      driftBackgroundInitializer.stop();
+      try {
+        swapDataCache.cleanup();
+        notificationService.cleanup();
+        driftBackgroundInitializer.stop();
+        unifiedWebSocketManager.cleanup();
+        AuthInitializer.reset();
+      } catch (error) {
+        console.warn('⚠️ Service cleanup error:', error);
+      }
     };
   }, []);
 
@@ -205,6 +248,9 @@ export default function App() {
       toastIsSuccess,
       toastMarketLogo,
       hideToast,
+      // ✅ NEW: Multi-toast support
+      toasts,
+      removeToast,
     } = useToast();
 
     // ✅ Helper functions for PnL modal - shared across entire app
@@ -215,8 +261,8 @@ export default function App() {
 
     const getProfitColor = (value: number): string => {
       if (isNaN(value) || value === null || value === undefined) return '#8E8E93';
-      if (value > 0) return '#34C759';
-      if (value < 0) return '#FF453A';
+      if (value > 0) return COLORS.neonGreen;
+      if (value < 0) return COLORS.neonRed;
       return '#8E8E93';
     };
 
@@ -229,15 +275,14 @@ export default function App() {
 
     return (
       <>
-        <TransactionNotification />
-        <CustomToast
-          isVisible={toastVisible}
-          message={toastMessage}
-          isError={toastIsError}
-          isSuccess={toastIsSuccess}
-          onHide={hideToast}
-          marketLogo={toastMarketLogo}
+        {/* ✅ ENHANCED: Multi-toast support - always use MultiToastManager */}
+        <MultiToastManager
+          toasts={toasts}
+          onRemoveToast={removeToast}
+          maxVisible={3}
+          stackSpacing={8}
         />
+
         {/* ✅ NEW: Global PnL Modal Manager - single instance for entire app */}
         <GlobalPnLModalManager
           formatUsd={formatUsd}
@@ -246,8 +291,10 @@ export default function App() {
         />
         {/* ✅ NEW: Privacy Blur Overlay Manager - handles Face ID authentication overlays */}
         <PrivacyBlurOverlayManager />
-        {/* ✅ NEW: Auto-update manager - silently handles updates without UI */}
-        <AutoUpdateManager />
+        {/* ✅ NEW: Update toast manager - shows toast notifications for OTA updates with tap-to-update functionality */}
+        <UpdateToastManager />
+        {/* ✅ NEW: TradingView preloader - loads WebView as soon as drift service is ready */}
+        <TradingViewPreloader />
       </>
     );
   };
@@ -280,27 +327,29 @@ export default function App() {
                       <ServiceInitializer />
                       <PortfolioInitializer />
                       <SwapCacheManager />
-                      <NotificationTokenManager />
-                      <DataPrefetchProvider>
-                        <DriftServiceProvider showLoadingState={false}>
-                          <DrawerTransformContainer>
-                            <NavigationContainer ref={navigationRef}>
-                              <PostHogProvider
-                                apiKey="phc_kOMhMb46zF2RYpgDMe1X1gH9l3gbWb90lfX81ABbhR1"
-                                options={{
-                                  host: 'https://us.i.posthog.com',
-                                }}
-                                autocapture={{
-                                  captureTouches: true,
-                                  captureScreens: true,
-                                }}>
-                                <AppStateHandler />
+                      {/* ✅ CRITICAL FIX: NavigationContainer moved outside service providers for immediate UI rendering */}
+                      <NavigationContainer ref={navigationRef}>
+                        <PostHogProvider
+                          apiKey="phc_kOMhMb46zF2RYpgDMe1X1gH9l3gbWb90lfX81ABbhR1"
+                          options={{
+                            host: 'https://us.i.posthog.com',
+                          }}
+                          autocapture={{
+                            captureTouches: true,
+                            captureScreens: true,
+                          }}>
+                          <AppStateHandler />
+                          {/* ✅ Background Services: Initialize after UI is rendered */}
+                          <NotificationTokenManager />
+                          <DataPrefetchProvider>
+                            <DriftServiceProvider showLoadingState={false}>
+                              <DrawerTransformContainer>
                                 <RootNavigator />
-                              </PostHogProvider>
-                            </NavigationContainer>
-                          </DrawerTransformContainer>
-                        </DriftServiceProvider>
-                      </DataPrefetchProvider>
+                              </DrawerTransformContainer>
+                            </DriftServiceProvider>
+                          </DataPrefetchProvider>
+                        </PostHogProvider>
+                      </NavigationContainer>
                       <GlobalUIElements />
                       <PrivyElements
                         config={{

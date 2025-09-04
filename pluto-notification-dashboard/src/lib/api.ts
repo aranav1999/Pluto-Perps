@@ -2,6 +2,10 @@ import axios from 'axios';
 
 // Base API configuration
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080';
+const WALLET_ADDRESS = process.env.NEXT_PUBLIC_DASHBOARD_WALLET_ADDRESS || 'FBLvTH1GytKfreNt3tkcQYbXjMmuTS1CHDHLEH5dexDZ';
+
+// Authentication state
+let authToken: string | null = null;
 
 export const api = axios.create({
   baseURL: `${API_BASE_URL}/api`,
@@ -9,6 +13,79 @@ export const api = axios.create({
     'Content-Type': 'application/json',
   },
 });
+
+// Request interceptor to add auth token
+api.interceptors.request.use(
+  (config) => {
+    if (authToken) {
+      config.headers.Authorization = `Bearer ${authToken}`;
+    }
+    return config;
+  },
+  (error) => Promise.reject(error)
+);
+
+// Response interceptor to handle 401s and retry with auth
+api.interceptors.response.use(
+  (response) => response,
+  async (error) => {
+    if (error.response?.status === 401 && !authToken) {
+      // Try to authenticate and retry the request
+      try {
+        await authenticateWallet();
+        // Retry the original request with the new token
+        const originalRequest = error.config;
+        if (authToken) {
+          originalRequest.headers.Authorization = `Bearer ${authToken}`;
+          return api.request(originalRequest);
+        }
+      } catch (authError) {
+        console.error('Failed to authenticate:', authError);
+      }
+    }
+    return Promise.reject(error);
+  }
+);
+
+// Authenticate with the server using simple-login
+const authenticateWallet = async (): Promise<void> => {
+  try {
+    console.log('Attempting to authenticate wallet:', WALLET_ADDRESS.substring(0, 8) + '...');
+    
+    const response = await axios.post(`${API_BASE_URL}/api/auth/simple-login`, {
+      walletAddress: WALLET_ADDRESS,
+      provider: 'dashboard'
+    });
+
+    if (response.data.success) {
+      authToken = response.data.accessToken;
+      console.log('Dashboard authenticated successfully');
+      console.log('Token expires in:', response.data.expiresIn, 'seconds');
+    } else {
+      throw new Error('Authentication response was not successful');
+    }
+  } catch (error) {
+    console.error('Wallet authentication failed:', error);
+    throw error;
+  }
+};
+
+// Initialize authentication on app start
+export const initializeAuth = async (): Promise<void> => {
+  if (authToken) {
+    console.log('Already authenticated, skipping...');
+    return;
+  }
+
+  try {
+    console.log('Initializing authentication...');
+    await authenticateWallet();
+    console.log('Authentication initialization complete');
+  } catch (error) {
+    console.error('Failed to initialize authentication:', error);
+    throw error; // Re-throw to let AuthProvider handle the error
+  }
+};
 
 // API Response types
 export interface ApiResponse<T = any> {

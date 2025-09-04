@@ -1,8 +1,11 @@
 /**
- * Centralized market configuration for supported perpetual markets
- * Market indices must match the official Drift Protocol SDK configuration
- * Source: @drift-labs/sdk/src/constants/perpMarkets.ts (MainnetPerpMarkets)
+ * Dynamic market configuration for Drift Protocol
+ * Now supports all available markets dynamically discovered from the API and SDK
+ * Maintains backward compatibility with hardcoded markets as fallback
+ * Source: Drift API and SDK dynamic discovery
  */
+
+import { dynamicMarketService, DynamicMarketInfo } from '../services/dynamicMarketService';
 
 export interface SupportedMarket {
   symbol: string;
@@ -12,11 +15,11 @@ export interface SupportedMarket {
 }
 
 /**
- * Official market indices from Drift Protocol SDK
- * These indices MUST match the on-chain market configuration
+ * Fallback market indices for when dynamic discovery fails
+ * These are major markets that should always be available
  * Maintenance margin ratios from official Drift Protocol documentation
  */
-export const SUPPORTED_MARKET_INDICES: SupportedMarket[] = [
+export const FALLBACK_MARKET_INDICES: SupportedMarket[] = [
   { symbol: 'SOL-PERP', marketIndex: 0, baseAssetSymbol: 'SOL', maintenanceMarginRatio: 0.0066 }, // 0.66%
   { symbol: 'BTC-PERP', marketIndex: 1, baseAssetSymbol: 'BTC', maintenanceMarginRatio: 0.0066 }, // 0.66%
   { symbol: 'ETH-PERP', marketIndex: 2, baseAssetSymbol: 'ETH', maintenanceMarginRatio: 0.0066 }, // 0.66%
@@ -28,6 +31,12 @@ export const SUPPORTED_MARKET_INDICES: SupportedMarket[] = [
   { symbol: 'TAO-PERP', marketIndex: 26, baseAssetSymbol: 'TAO', maintenanceMarginRatio: 0.10 }, // 10.00%
   { symbol: 'HYPE-PERP', marketIndex: 59, baseAssetSymbol: 'HYPE', maintenanceMarginRatio: 0.05 }, // 5.00%
 ] as const;
+
+/**
+ * Legacy export for backward compatibility - now uses fallback markets
+ * @deprecated Use dynamicMarketService for all new implementations
+ */
+export const SUPPORTED_MARKET_INDICES = FALLBACK_MARKET_INDICES;
 
 /**
  * Array of all supported market indices for DriftClient configuration
@@ -70,43 +79,91 @@ export const MARKET_INDEX_TO_BASE_SYMBOL: Record<number, string> = SUPPORTED_MAR
 
 /**
  * Get market index by symbol (supports both full symbol and base asset)
+ * Now uses dynamic market service with fallback to hardcoded lookup
  */
 export function getMarketIndexBySymbol(symbol: string): number | undefined {
+  // Try dynamic service first
+  const dynamicResult = dynamicMarketService.getMarketIndexBySymbol(symbol);
+  if (dynamicResult !== undefined) {
+    return dynamicResult;
+  }
+  
+  // Fallback to static lookup for backward compatibility
   return SYMBOL_TO_MARKET_INDEX[symbol];
 }
 
 /**
  * Get symbol by market index
+ * Now uses dynamic market service with fallback to hardcoded lookup
  */
 export function getSymbolByMarketIndex(marketIndex: number): string | undefined {
+  // Try dynamic service first
+  const dynamicResult = dynamicMarketService.getSymbolByMarketIndex(marketIndex);
+  if (dynamicResult !== undefined) {
+    return dynamicResult;
+  }
+  
+  // Fallback to static lookup for backward compatibility
   return MARKET_INDEX_TO_SYMBOL[marketIndex];
 }
 
 /**
  * Get base asset symbol by market index
+ * Now uses dynamic market service with fallback to hardcoded lookup
  */
 export function getBaseSymbolByMarketIndex(marketIndex: number): string | undefined {
+  // Try dynamic service first
+  const marketInfo = dynamicMarketService.getMarketInfo(marketIndex);
+  if (marketInfo) {
+    return marketInfo.baseAssetSymbol;
+  }
+  
+  // Fallback to static lookup for backward compatibility
   return MARKET_INDEX_TO_BASE_SYMBOL[marketIndex];
 }
 
 /**
  * Check if a market index is supported
+ * Now checks dynamic markets first, fallback to hardcoded list
  */
 export function isSupportedMarketIndex(marketIndex: number): boolean {
+  // Check dynamic service first
+  const isActive = dynamicMarketService.isMarketActive(marketIndex);
+  if (isActive) {
+    return true;
+  }
+  
+  // Fallback to static check for backward compatibility
   return SUPPORTED_PERP_MARKET_INDICES.includes(marketIndex);
 }
 
 /**
  * Check if a symbol is supported
+ * Now checks dynamic markets first, fallback to hardcoded lookup
  */
 export function isSupportedSymbol(symbol: string): boolean {
+  // Check dynamic service first
+  const marketIndex = dynamicMarketService.getMarketIndexBySymbol(symbol);
+  if (marketIndex !== undefined && dynamicMarketService.isMarketActive(marketIndex)) {
+    return true;
+  }
+  
+  // Fallback to static check for backward compatibility
   return symbol in SYMBOL_TO_MARKET_INDEX;
 }
 
 /**
  * Get maintenance margin ratio by market index
+ * Now uses dynamic market service with fallback to hardcoded lookup
  */
 export function getMaintenanceMarginRatio(marketIndex: number): number {
+  // Try dynamic service first
+  const dynamicRatio = dynamicMarketService.getMaintenanceMarginRatio(marketIndex);
+  if (dynamicRatio !== 0.05 || dynamicMarketService.getMarketInfo(marketIndex)) {
+    return dynamicRatio;
+  }
+  
+  // Fallback to static lookup for backward compatibility
   const market = SUPPORTED_MARKET_INDICES.find(m => m.marketIndex === marketIndex);
   if (!market) {
     console.warn(`⚠️ Unknown market index ${marketIndex}, using default 5% maintenance margin`);
@@ -148,14 +205,6 @@ export function calculateLiquidationPrice(
       });
       return null;
     }
-
-    console.log("--------------------------------");
-    console.log("oraclePrice", oraclePrice);
-    console.log("netUsdBalance", netUsdBalance);
-    console.log("orderValue", orderValue);
-    console.log("isLong", isLong);
-    console.log("marketIndex", marketIndex);
-    console.log("--------------------------------");
     // Get maintenance margin ratio for this market
     const maintenanceMarginRatio = getMaintenanceMarginRatio(marketIndex);
 
@@ -183,41 +232,6 @@ export function calculateLiquidationPrice(
       // For short: Liquidation Price = Reference Price + (numerator / denominator)
       liquidationPrice = referencePrice + (numerator / denominator);
     }
-
-    console.log("--------------------------------");
-    console.log("liquidationPrice", liquidationPrice);
-    console.log("referencePrice", referencePrice);
-    console.log("numerator", numerator);
-    console.log("denominator", denominator);
-    console.log("maintenanceMarginRatio", maintenanceMarginRatio);
-    console.log("--------------------------------");
-    // Validate result
-    if (!isFinite(liquidationPrice) || liquidationPrice <= 0) {
-      console.warn('⚠️ Invalid liquidation price result:', {
-        liquidationPrice,
-        referencePrice,
-        numerator,
-        denominator,
-        maintenanceMarginRatio,
-        inputs: { oraclePrice, netUsdBalance, orderValue, isLong, marketIndex }
-      });
-      return null;
-    }
-
-    console.log('✅ Liquidation price calculated:', {
-      marketIndex,
-      oraclePrice,
-      referencePrice,
-      netUsdBalance,
-      orderValue,
-      maintenanceMarginRatio: `${(maintenanceMarginRatio * 100).toFixed(2)}%`,
-      maintenanceMarginRequirement,
-      isLong,
-      liquidationPrice,
-      formula: isLong 
-        ? `${referencePrice.toFixed(2)} - ((${netUsdBalance.toFixed(2)} - ${maintenanceMarginRequirement.toFixed(2)}) / ${denominator.toFixed(6)})`
-        : `${referencePrice.toFixed(2)} + ((${netUsdBalance.toFixed(2)} - ${maintenanceMarginRequirement.toFixed(2)}) / ${denominator.toFixed(6)})`
-    });
 
     return liquidationPrice;
 

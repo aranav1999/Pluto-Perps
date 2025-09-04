@@ -3,9 +3,9 @@
     "name": "Pluto Mobile",
     "slug": "pluto-wallet",
     "scheme": "plutowallet",
-    "version": "0.1.1",
+    "version": "0.1.3",
     "orientation": "portrait",
-    "icon": "./src/assets/images/new_pluto.png",
+    "icon": "./src/assets/images/new_pluto_logo.png",
     "backgroundColor": "#0C101A",
     "assetBundlePatterns": [
       "**/*"
@@ -13,7 +13,7 @@
     "android": {
       "package": "com.sendai.plutowallet",
       "adaptiveIcon": {
-        "foregroundImage": "./src/assets/images/new_pluto.png",
+        "foregroundImage": "./src/assets/images/new_pluto_logo.png",
         "backgroundColor": "#0C101A"
       },
       "permissions": [
@@ -48,9 +48,10 @@
     "ios": {
       "bundleIdentifier": "com.sendai.plutowallet",
       "usesAppleSignIn": true,
-      "icon": "./src/assets/images/new_pluto.png",
+      "icon": "./src/assets/images/new_pluto_logo.png",
       "backgroundColor": "#0C101A",
       "infoPlist": {
+        "UIUserInterfaceStyle": "Dark",
         "NSPhotoLibraryUsageDescription": "We need access to your photos to let you pick images.",
         "NSCameraUsageDescription": "We need access to your camera to scan QR codes.",
         "NSSpeechRecognitionUsageDescription": "This app uses speech recognition to enable voice search functionality for finding tokens and cryptocurrencies.",
@@ -72,7 +73,7 @@
       "supportsTablet": false
     },
     "notification": {
-      "icon": "./src/assets/images/new_pluto.png",
+      "icon": "./src/assets/images/new_pluto_logo.png",
       "color": "#0C101A",
       "iosDisplayInForeground": true,
       "androidMode": "default",
@@ -111,7 +112,7 @@
       [
         "expo-notifications",
         {
-          "icon": "./src/assets/images/new_pluto.png",
+          "icon": "./src/assets/images/new_pluto_logo.png",
           "color": "#0C101A",
           "sounds": [],
           "mode": "production"
@@ -129,7 +130,9 @@
     "owner": "sendarcade",
     "runtimeVersion": "1.0.0",
     "updates": {
-      "url": "https://u.expo.dev/16a54013-c0d7-491c-baa8-4642df42b003"
+      "url": "https://u.expo.dev/16a54013-c0d7-491c-baa8-4642df42b003",
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0
     }
   }
 }

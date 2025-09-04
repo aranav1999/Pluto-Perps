@@ -1,13 +1,10 @@
-import { SERVER_URL } from '@env';
 import { WatchlistAPIResponse } from '../state/watchlist/types';
+import { FinalAuthApiService } from './finalAuthApiService';
 
 export class WatchlistService {
   private static instance: WatchlistService;
-  private baseUrl: string;
 
-  private constructor() {
-    this.baseUrl = `${SERVER_URL}/api/watchlist`;
-  }
+  private constructor() {}
 
   public static getInstance(): WatchlistService {
     if (!WatchlistService.instance) {
@@ -23,18 +20,8 @@ export class WatchlistService {
     try {
       console.log(`[WatchlistService] Fetching watchlist for user: ${userId.substring(0, 8)}...`);
       
-      const response = await fetch(`${this.baseUrl}/${userId}`, {
-        method: 'GET',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-      });
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.error || 'Failed to fetch watchlist');
-      }
+      const response = await FinalAuthApiService.get(`/api/watchlist/${userId}`);
+      const data = response.data;
 
       console.log(`[WatchlistService] Successfully fetched watchlist. Count: ${data.watchlist?.length || 0}`);
       return data;
@@ -54,22 +41,11 @@ export class WatchlistService {
     try {
       console.log(`[WatchlistService] Adding token ${tokenAddress.substring(0, 8)}... to watchlist for user: ${userId.substring(0, 8)}...`);
       
-      const response = await fetch(`${this.baseUrl}/add`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          userId,
-          tokenAddress,
-        }),
+      const response = await FinalAuthApiService.post('/api/watchlist/add', {
+        userId,
+        tokenAddress,
       });
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.error || 'Failed to add token to watchlist');
-      }
+      const data = response.data;
 
       console.log(`[WatchlistService] Successfully added token to watchlist`);
       return data;
@@ -89,22 +65,13 @@ export class WatchlistService {
     try {
       console.log(`[WatchlistService] Removing token ${tokenAddress.substring(0, 8)}... from watchlist for user: ${userId.substring(0, 8)}...`);
       
-      const response = await fetch(`${this.baseUrl}/remove`, {
-        method: 'DELETE',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
+      const response = await FinalAuthApiService.delete('/api/watchlist/remove', {
+        data: {
           userId,
           tokenAddress,
-        }),
+        },
       });
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.error || 'Failed to remove token from watchlist');
-      }
+      const data = response.data;
 
       console.log(`[WatchlistService] Successfully removed token from watchlist`);
       return data;
@@ -124,18 +91,8 @@ export class WatchlistService {
     try {
       console.log(`[WatchlistService] Checking if token ${tokenAddress.substring(0, 8)}... is watchlisted for user: ${userId.substring(0, 8)}...`);
       
-      const response = await fetch(`${this.baseUrl}/check/${userId}/${tokenAddress}`, {
-        method: 'GET',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-      });
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.error || 'Failed to check watchlist status');
-      }
+      const response = await FinalAuthApiService.get(`/api/watchlist/check/${userId}/${tokenAddress}`);
+      const data = response.data;
 
       return data;
     } catch (error: any) {

@@ -19,6 +19,7 @@ import { captureRef } from 'react-native-view-shot';
 import Share from 'react-native-share';
 import Icons from '@/assets/svgs';
 import COLORS from '@/assets/colors';
+import { getMarketImageUrl } from '@/shared/config/marketImages';
 import { styles } from './PnLSummaryModal.styles';
 
 interface Position {
@@ -47,23 +48,11 @@ interface PnLSummaryModalProps {
   getProfitPrefix: (value: number) => string;
 }
 
-const { height: SCREEN_HEIGHT } = Dimensions.get('window');
+const { height: SCREEN_HEIGHT, width: SCREEN_WIDTH } = Dimensions.get('window');
 
-// Token image mapping (reused from PerpPositionCard)
+// ✅ UPDATED: Use dynamic S3 CDN image service instead of hardcoded mappings
 const getTokenImageUrl = (tokenSymbol: string): string => {
-  const tokenImages: Record<string, string> = {
-    'BTC': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/9n4nbM75f5Ui33ZbPYXn59EwSgE8CGsHtAeTH5YFeJ9E/logo.png',
-    'SOL': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/So11111111111111111111111111111111111111112/logo.png',
-    'ETH': 'https://drift-public.s3.eu-central-1.amazonaws.com/assets/icons/markets/eth-v1.svg',
-    'SUI': 'https://pbs.twimg.com/profile_images/1928528183466373120/4xpp6RSr_400x400.jpg',
-    'WIF': 'https://dd.dexscreener.com/ds-data/tokens/solana/EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm.png',
-    'TAO': 'https://s2.coinmarketcap.com/static/img/coins/64x64/22974.png',
-    'XRP': 'https://pbs.twimg.com/profile_images/1864533793945640960/7aJUzLpc_400x400.jpg',
-    'BNB': 'https://drift-public.s3.eu-central-1.amazonaws.com/assets/icons/markets/bnb.svg',
-    '1MBONK': 'https://arweave.net/hQiPZOsRZXGXBJd_82PhVdlM_hACsT_q6wqwf5cSY7I',
-    'HYPE': 'https://pbs.twimg.com/profile_images/1646991609416806408/vKLEZxhh_400x400.png'
-  };
-  return tokenImages[tokenSymbol] || tokenImages['SOL'];
+  return getMarketImageUrl(tokenSymbol);
 };
 
 const PnLSummaryModalComponent: React.FC<PnLSummaryModalProps> = ({
@@ -212,18 +201,17 @@ const PnLSummaryModalComponent: React.FC<PnLSummaryModalProps> = ({
       await new Promise(resolve => setTimeout(resolve, 100));
 
       const uri = await captureRef(cardRef.current, {
-        format: 'png',
-        quality: 1.0,
+        format: 'jpg',
+        quality: 0.9,
         result: 'tmpfile',
-        // Don't set backgroundColor to avoid white corners issue
+        backgroundColor: '#000000',
       });
 
       const shareOptions = {
         title: 'My Trading Performance',
         message: `Check out my ${position?.direction} position on ${position?.market}! 📈`,
         url: `file://${uri}`,
-        type: 'image/png',
-        theme: 'dark',
+        type: 'image/jpeg',
       };
 
       await Share.open(shareOptions);

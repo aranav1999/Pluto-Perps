@@ -175,7 +175,6 @@ function QRCodeModal({ visible, onClose, walletAddress }: QRCodeModalProps) {
             const shareOptions = {
                 title: t('qrCode.shareTitle'),
                 message: t('qrCode.shareMessage', { address: walletAddress }),
-                theme: 'dark',
             };
 
             await Share.open(shareOptions);

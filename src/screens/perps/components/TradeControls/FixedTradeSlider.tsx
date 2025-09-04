@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, memo } from 'react';
 import {
   View,
   Text,
@@ -13,6 +13,8 @@ import * as Haptics from 'expo-haptics';
 import COLORS from '@/assets/colors';
 import styles from './styles';
 import SVGS from '@/assets/svgs';
+import TokenImage from '@/shared/components/TokenImage';
+import { getMarketImageUrl, hasMarketImage } from '@/shared/config/marketImages';
 
 interface FixedTradeSliderProps {
   amount: string;
@@ -24,6 +26,7 @@ interface FixedTradeSliderProps {
   animationDurationMs?: number; // animate movement to sync with keyboard
   isKeyboardOpen?: boolean; // explicit keyboard state to snap instantly on close
   animatedBottom?: Animated.Value; // external animated bottom value to sync with global keyboard animation
+  marketSymbol?: string; // symbol for perp market image in center
 }
 
 const FixedTradeSlider: React.FC<FixedTradeSliderProps> = ({
@@ -36,6 +39,7 @@ const FixedTradeSlider: React.FC<FixedTradeSliderProps> = ({
   animationDurationMs,
   isKeyboardOpen,
   animatedBottom,
+  marketSymbol,
 }) => {
   // Smoothly animate bottom offset to sync with keyboard
   const bottomAnim = useRef(new Animated.Value(0)).current;
@@ -70,7 +74,7 @@ const FixedTradeSlider: React.FC<FixedTradeSliderProps> = ({
 
   // Haptic feedback tracking
   const lastHapticDirection = useRef<'left' | 'right' | null>(null);
-  const hapticThreshold = useRef(20); // Minimum dx to trigger haptic feedback
+  const hapticThreshold = useRef(15); // Reduced for more responsive haptic feedback
 
   // Liquid animation refs
   const liquidAnim1 = useRef(new Animated.Value(0)).current;
@@ -95,7 +99,7 @@ const FixedTradeSlider: React.FC<FixedTradeSliderProps> = ({
 
   const screenWidth = Dimensions.get('window').width;
   const sliderWidth = screenWidth - 64; // Account for padding
-  const dragThreshold = sliderWidth * 0.3; // Reduced from 0.7 to 0.5 for easier triggering
+  const dragThreshold = sliderWidth * 0.25; // Reduced to 25% for much easier triggering
 
   const isDisabled = !amount || parseFloat(amount) <= 0 || isLoadingBalance || disabled;
 
@@ -179,7 +183,10 @@ const FixedTradeSlider: React.FC<FixedTradeSliderProps> = ({
 
   const panResponder = PanResponder.create({
     onStartShouldSetPanResponder: () => true,
-    onMoveShouldSetPanResponder: () => true,
+    onMoveShouldSetPanResponder: (_, gestureState) => {
+      // More sensitive movement detection for smoother start
+      return Math.abs(gestureState.dx) > 2 || Math.abs(gestureState.dy) > 2;
+    },
 
     onPanResponderGrant: () => {
       console.log('🎯 Slider drag started', { amount, isLoadingBalance, disabled });
@@ -193,10 +200,10 @@ const FixedTradeSlider: React.FC<FixedTradeSliderProps> = ({
       // Reset haptic tracking when starting a new drag
       lastHapticDirection.current = null;
 
-      // Fade out arrows when dragging starts
+      // Fade out arrows when dragging starts - faster for more responsive feel
       Animated.timing(arrowsOpacity, {
         toValue: 0,
-        duration: 200,
+        duration: 150,
         useNativeDriver: true,
       }).start();
     },
@@ -230,10 +237,10 @@ const FixedTradeSlider: React.FC<FixedTradeSliderProps> = ({
         }
       }
 
-      // Update direction for triggering actions (but don't affect animations)
-      if (dx > 10) {
+      // Update direction for triggering actions - more sensitive for smoother UX
+      if (dx > 5) {
         setDragDirection('long');
-      } else if (dx < -10) {
+      } else if (dx < -5) {
         setDragDirection('short');
       }
 
@@ -263,10 +270,10 @@ const FixedTradeSlider: React.FC<FixedTradeSliderProps> = ({
         dragThreshold
       });
 
-      // Fade arrows back in when dragging ends
+      // Fade arrows back in when dragging ends - smoother timing
       Animated.timing(arrowsOpacity, {
         toValue: 1,
-        duration: 300,
+        duration: 250,
         useNativeDriver: true,
       }).start();
 
@@ -306,13 +313,19 @@ const FixedTradeSlider: React.FC<FixedTradeSliderProps> = ({
         return;
       }
 
-      const { dx } = gestureState;
-      const shouldTrigger = Math.abs(dx) >= dragThreshold;
+      const { dx, vx } = gestureState;
+      // Consider both distance and velocity for more natural triggering
+      const distanceTrigger = Math.abs(dx) >= dragThreshold;
+      const velocityTrigger = Math.abs(vx) > 0.5; // High velocity swipe
+      const shouldTrigger = distanceTrigger || velocityTrigger;
 
       console.log('🎯 Trigger check:', {
         shouldTrigger,
         absDx: Math.abs(dx),
-        threshold: dragThreshold
+        velocity: Math.abs(vx),
+        threshold: dragThreshold,
+        distanceTrigger,
+        velocityTrigger
       });
 
       if (shouldTrigger && dragDirection === 'long' && dx > 0) {
@@ -320,10 +333,11 @@ const FixedTradeSlider: React.FC<FixedTradeSliderProps> = ({
         // Trigger success haptic feedback
         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
         onLongPress(); // Action is now instant
-        // Animate slider back to center
-        Animated.timing(sliderAnimation, {
+        // Animate slider back to center with spring for smoother feel
+        Animated.spring(sliderAnimation, {
           toValue: 0,
-          duration: 300,
+          tension: 100,
+          friction: 8,
           useNativeDriver: false,
         }).start();
       } else if (shouldTrigger && dragDirection === 'short' && dx < 0) {
@@ -331,18 +345,20 @@ const FixedTradeSlider: React.FC<FixedTradeSliderProps> = ({
         // Trigger success haptic feedback
         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
         onShortPress(); // Action is now instant
-        // Animate slider back to center
-        Animated.timing(sliderAnimation, {
+        // Animate slider back to center with spring for smoother feel
+        Animated.spring(sliderAnimation, {
           toValue: 0,
-          duration: 300,
+          tension: 100,
+          friction: 8,
           useNativeDriver: false,
         }).start();
       } else {
         console.log('🔄 Resetting slider - trigger conditions not met');
-        // Reset animation back to center
-        Animated.timing(sliderAnimation, {
+        // Reset animation back to center with spring for smoother feel
+        Animated.spring(sliderAnimation, {
           toValue: 0,
-          duration: 200,
+          tension: 120,
+          friction: 9,
           useNativeDriver: false,
         }).start();
       }
@@ -357,6 +373,13 @@ const FixedTradeSlider: React.FC<FixedTradeSliderProps> = ({
   const animatedBorderColor = borderColorAnim.interpolate({
     inputRange: [-1, 0, 1],
     outputRange: ['#FF3B30', COLORS.brandPrimaryBorder, COLORS.successGreen],
+  });
+
+  // Rotate the center token image based on swipe direction
+  const tokenRotation = sliderAnimation.interpolate({
+    inputRange: [-sliderWidth / 2, 0, sliderWidth / 2],
+    outputRange: ['-60deg', '0deg', '60deg'],
+    extrapolate: 'clamp',
   });
 
   // Arrow opacity interpolations for shimmer effect
@@ -631,6 +654,50 @@ const FixedTradeSlider: React.FC<FixedTradeSliderProps> = ({
                   />
                 </View>
               </View>
+
+              {/* Center Token Badge with rings */}
+              {marketSymbol ? (
+                <View pointerEvents="none" style={(styles as any).centerTokenWrapper}>
+                  <View style={(styles as any).centerTokenBg}>
+                    {/* Background gradient overlays to match figma */}
+                    <LinearGradient
+                      colors={[
+                        'rgba(102,102,102,0)',
+                        'rgba(148,148,148,0.4)'
+                      ]}
+                      start={{ x: 0.5, y: 0 }}
+                      end={{ x: 0.5, y: 1 }}
+                      style={(styles as any).centerTokenGradient}
+                    />
+                    <LinearGradient
+                      colors={[
+                        'rgba(102,102,102,0.2)',
+                        'rgba(102,102,102,0)'
+                      ]}
+                      locations={[0, 0.3269]}
+                      start={{ x: 0.5, y: 0 }}
+                      end={{ x: 0.5, y: 1 }}
+                      style={(styles as any).centerTokenGradient}
+                    />
+                    {/* Approximate top-left gradient border */}
+                    <LinearGradient
+                      colors={[
+                        'rgba(255,255,255,0.65)',
+                        'rgba(255,255,255,0)'
+                      ]}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 0.8, y: 0.8 }}
+                      style={(styles as any).centerTokenBorderGradient}
+                    />
+                    <View style={(styles as any).centerTokenBorderMask} />
+                  </View>
+                  <View style={(styles as any).centerTokenInnerRing}>
+                    <Animated.View style={{ transform: [{ rotate: tokenRotation }] }}>
+                      <TokenImage symbol={marketSymbol} size={50} />
+                    </Animated.View>
+                  </View>
+                </View>
+              ) : null}
             </LinearGradient>
           </Animated.View>
 
@@ -681,4 +748,27 @@ const FixedTradeSlider: React.FC<FixedTradeSliderProps> = ({
   );
 };
 
-export default FixedTradeSlider; 
+// Custom comparison function to prevent re-renders from position polling
+// Only re-render when slider-essential props actually change
+const arePropsEqual = (prevProps: FixedTradeSliderProps, nextProps: FixedTradeSliderProps) => {
+  // These are the ONLY props that should trigger slider re-renders
+  const isEqual = (
+    prevProps.amount === nextProps.amount &&
+    prevProps.isLoadingBalance === nextProps.isLoadingBalance &&
+    prevProps.disabled === nextProps.disabled &&
+    prevProps.bottomOffset === nextProps.bottomOffset &&
+    prevProps.animationDurationMs === nextProps.animationDurationMs &&
+    prevProps.isKeyboardOpen === nextProps.isKeyboardOpen &&
+    prevProps.marketSymbol === nextProps.marketSymbol &&
+    // Compare callback functions by reference (they should be stable)
+    prevProps.onLongPress === nextProps.onLongPress &&
+    prevProps.onShortPress === nextProps.onShortPress &&
+    prevProps.animatedBottom === nextProps.animatedBottom
+  );
+  
+  return isEqual;
+  // Note: We intentionally ignore any position/polling-related props that might be added
+  // This ensures the slider remains smooth during position updates
+};
+
+export default memo(FixedTradeSlider, arePropsEqual); 

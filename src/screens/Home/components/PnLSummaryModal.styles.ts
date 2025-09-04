@@ -44,6 +44,10 @@ export const styles = StyleSheet.create({
     shadowOpacity: 0,
     backgroundColor: 'transparent',
     borderRadius: 0, // Square corners for capture to avoid white borders
+    margin: 0,
+    padding: 0,
+    overflow: 'hidden', // Crop any excess content
+    height: SCREEN_WIDTH * 0.9 * 0.69, // Aggressively reduce height to completely eliminate the line
   },
   card: {
     flex: 1,
@@ -56,6 +60,7 @@ export const styles = StyleSheet.create({
   },
   cardCapture: {
     borderRadius: 0, // Square corners for capture
+    backgroundColor: 'transparent',
   },
   cardBackgroundImage: {
     borderRadius: 20,

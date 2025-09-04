@@ -214,42 +214,23 @@ export const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingVertical: 16,
+    paddingVertical: 12,
     paddingHorizontal: 16,
     position: 'relative',
-    backgroundColor: 'transparent',
-  },
-  tokenGradientBackground: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    top: 0,
-    bottom: 0,
-    borderRadius: 0,
-  },
-  tokensContainer: {
-    marginTop: 16,
-    borderRadius: 16,
     backgroundColor: 'rgba(255, 255, 255, 0.03)',
+    borderRadius: 16,
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.08)',
-    overflow: 'hidden',
     shadowColor: 'rgba(0, 0, 0, 0.4)',
     shadowOffset: {width: 0, height: 8},
     shadowOpacity: 0.2,
     shadowRadius: 24,
     elevation: 12,
+    overflow: 'hidden',
   },
-  tokenSeparator: {
-    position: 'absolute',
-    bottom: 0,
-    left: 68,
-    right: 16,
-    height: 1,
-    backgroundColor: 'rgba(255, 255, 255, 0.06)',
-  },
-  lastTokenItem: {
-    borderBottomWidth: 0,
+  tokensContainer: {
+    marginTop: 16,
+    gap: 8, // Reduced space between individual cards
   },
   tokenLeft: {
     flexDirection: 'row',
@@ -281,7 +262,7 @@ export const styles = StyleSheet.create({
   tokenNameRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 6,
+    marginBottom: 4,
   },
   tokenName: {
     fontSize: TYPOGRAPHY.size.lg,
@@ -295,7 +276,7 @@ export const styles = StyleSheet.create({
   tokenPriceRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 8,
   },
   tokenPrice: {
     fontSize: TYPOGRAPHY.size.md,
@@ -771,6 +752,7 @@ export const styles = StyleSheet.create({
     backgroundColor: 'rgba(255, 255, 255, 0.08)',
     borderRadius: 24,
     padding: 3,
+    height: 48,
     marginBottom: 8,
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.12)',
@@ -795,7 +777,6 @@ export const styles = StyleSheet.create({
     zIndex: 1,
   },
   activeTab: {
-    backgroundColor: 'rgba(255, 255, 255, 0.18)',
     borderRadius: 18,
     position: 'absolute',
     top: 3,
@@ -803,12 +784,8 @@ export const styles = StyleSheet.create({
     bottom: 3,
     height: '100%',
     maxWidth: '50%',
-    shadowColor: 'rgba(255, 255, 255, 0.3)',
-    shadowOffset: {width: 0, height: 1},
-    shadowOpacity: 0.3,
-    shadowRadius: 4,
-    elevation: 2,
-    zIndex: 0,
+    zIndex: -1, // Move behind the text
+    overflow: 'hidden',
   },
   tabText: {
     color: 'rgba(255, 255, 255, 0.7)',
@@ -1206,7 +1183,7 @@ export const styles = StyleSheet.create({
   },
   perpPositionGradient: {
     minHeight: 146, // 178 - 2*16 (padding)
-    padding: 16,
+    padding: 12, // Reduced from 16 to give more space for text
     gap: 16,
     borderRadius: 12,
     borderWidth: 1,
@@ -1352,13 +1329,7 @@ export const styles = StyleSheet.create({
     fontSize: 20,
     fontWeight: '600',
     color: COLORS.white,
-    marginBottom: 12,
-  },
-  noPositionsText: {
-    // fontFamily: TYPOGRAPHY.primary,
-    fontSize: 16,
-    color: COLORS.greyMid,
-    textAlign: 'center',
+    marginBottom: 6,
   },
   makeTradeButton: {
     borderRadius: 100,
@@ -1498,5 +1469,23 @@ export const styles = StyleSheet.create({
     fontSize: 8,
     fontWeight: '400',
     opacity: 0.7,
+  },
+  
+  // Tab Button Styles (full gradient)
+  tabButtonBlurView: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    borderRadius: 18,
+  },
+  tabButtonFullShineGradient: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    borderRadius: 18,
   },
 }); 

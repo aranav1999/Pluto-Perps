@@ -27,10 +27,11 @@ export const getButtonStyles = (variant: ButtonVariant, size: ButtonSize) => {
     // Text container for animations
     textContainer: {
       position: 'relative',
-      height: 20,
+      height: 40, // Increased from 20 to 40 to accommodate smooth animations
       justifyContent: 'center',
       alignItems: 'center',
       width: '100%',
+      overflow: 'visible', // Prevent text clipping during animations
     },
     
     // Base text style
@@ -136,10 +137,11 @@ export const styles = StyleSheet.create({
   
   leverageButtonTextContainer: {
     position: 'relative',
-    height: 20,
+    height: 40, // Increased from 20 to 40 to accommodate smooth animations
     justifyContent: 'center',
     alignItems: 'center',
     width: '100%',
+    overflow: 'visible', // Prevent text clipping during animations
   },
   
   leverageButtonText: {
@@ -176,26 +178,27 @@ export const styles = StyleSheet.create({
   
   // Deposit/Withdraw modal button styles
   depositActionButton: {
-    backgroundColor: COLORS.brandPrimary,
     paddingVertical: 18,
-    paddingHorizontal: 24,
-    borderRadius: 16,
+    paddingHorizontal: 32,
+    borderRadius: 28,
     alignItems: 'center',
     justifyContent: 'center',
     marginHorizontal: 24,
-    marginBottom: 24,
     shadowColor: COLORS.brandPrimary,
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.3,
     shadowRadius: 8,
     elevation: 8,
+    overflow: 'hidden',
+    minWidth: 280,
   },
   
   depositActionButtonText: {
-    color: COLORS.white,
-    fontSize: 18,
+    color: COLORS.background,
+    fontSize: 15,
     fontWeight: 'bold',
     textAlign: 'center',
+    letterSpacing: 0.3,
   },
   
   // Create account button styles
@@ -249,4 +252,5 @@ export const TRADING_GRADIENTS = {
   SHORT: ['#ef4444', '#dc2626', '#b91c1c'], // Red gradient for short
   PRIMARY: ['#3E63DD', '#00A3FF'], // Primary blue gradient
   FINANCIAL: [COLORS.brandPrimary, COLORS.brandBlue], // Financial action gradient
+  FINANCIAL_DISABLED: ['rgba(58, 193, 225, 0.3)', 'rgba(137, 234, 246, 0.3)'], // Disabled financial gradient
 };

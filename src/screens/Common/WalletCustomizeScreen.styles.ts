@@ -5,12 +5,12 @@ import TYPOGRAPHY from '@/assets/typography';
 export const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: COLORS.background,
+    backgroundColor: COLORS.backgroundHomeScreen,
   },
   content: {
     flex: 1,
     paddingHorizontal: 20,
-    paddingTop: 40,
+    paddingBottom: 10,
   },
   loadingContainer: {
     flex: 1,
@@ -36,7 +36,7 @@ export const styles = StyleSheet.create({
     marginBottom: 6,
   },
   previewCard: {
-    backgroundColor: COLORS.lightBackground,
+    backgroundColor: COLORS.drawerBg,
     borderRadius: 16,
     padding: 24,
     alignItems: 'center',
@@ -118,10 +118,11 @@ export const styles = StyleSheet.create({
     marginBottom: 22,
   },
   emojiSection: {
-    marginBottom: 20,
+    marginBottom: 8,
+    flex: 1,
   },
   nameInput: {
-    backgroundColor: COLORS.lightBackground,
+    backgroundColor: COLORS.drawerBg,
     borderRadius: 12,
     padding: 16,
     fontSize: 16,
@@ -147,8 +148,8 @@ export const styles = StyleSheet.create({
     marginBottom: 16,
   },
   categoryButton: {
-    backgroundColor: COLORS.lightBackground,
-    borderRadius: 20,
+    backgroundColor: COLORS.drawerBg,
+    borderRadius: 10,
     paddingHorizontal: 16,
     paddingVertical: 8,
     marginRight: 12,
@@ -156,38 +157,40 @@ export const styles = StyleSheet.create({
     borderColor: COLORS.borderDarkColor,
   },
   activeCategoryButton: {
-    backgroundColor: COLORS.brandPrimary,
+    backgroundColor: COLORS.bgBlue,
     borderColor: COLORS.brandPrimary,
   },
   categoryText: {
     fontSize: 14,
-    color: COLORS.greyMid,
+    color: COLORS.white,
     fontFamily: TYPOGRAPHY.fontFamily,
     fontWeight: '600',
   },
   activeCategoryText: {
-    color: COLORS.background,
+    color: COLORS.brandBlue,
   },
-  emojiGrid: {
-    backgroundColor: COLORS.lightBackground,
+  emojiGridContainer: {
+    backgroundColor: COLORS.drawerBg,
     borderRadius: 16,
-    padding: 16,
     borderWidth: 1,
     borderColor: COLORS.borderDarkColor,
+    height: 280, // Fixed height for 3 rows
+  },
+  emojiGrid: {
+    padding: 16,
     flexDirection: 'row',
     flexWrap: 'wrap',
-    justifyContent: 'space-between',
-    alignSelf: 'stretch',
+    justifyContent: 'space-around',
+    alignItems: 'center',
   },
   emojiButton: {
-    width: '11.5%', // Slightly smaller to fit 8 per row with margins
+    width: '19%', // 5 images per row with equal spacing
     aspectRatio: 1,
     backgroundColor: 'transparent',
-    borderRadius: 12,
+    borderRadius: 16,
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 8,
-    marginRight: '1%', // Small margin between buttons
   },
   selectedEmojiButton: {
     backgroundColor: COLORS.brandPrimary,
@@ -198,10 +201,20 @@ export const styles = StyleSheet.create({
   emojiText: {
     fontSize: 24,
   },
+  emojiImage: {
+    width: 40,
+    height: 40,
+    resizeMode: 'contain',
+  },
+  walletEmojiImage: {
+    width: 60,
+    height: 60,
+    resizeMode: 'contain',
+  },
   saveButtonContainer: {
     paddingHorizontal: 20,
     paddingBottom: 20,
-    paddingTop: 20,
+    paddingTop: 10,
   },
   saveButton: {
     backgroundColor: COLORS.neonGreen,

@@ -1,5 +1,6 @@
-import { unifiedDriftManager } from './unifiedDriftManager';
-import { store } from '@/shared/state/store';
+// ✅ PERFORMANCE: Use lazy imports to avoid circular dependencies
+import type { UnifiedDriftManager } from './unifiedDriftManager';
+import type { Store } from '@reduxjs/toolkit';
 
 /**
  * DriftBackgroundInitializer - Handles drift initialization in the background
@@ -41,25 +42,33 @@ class DriftBackgroundInitializer {
   }
   
   private checkForWallet() {
-    // Check if drift is already initialized
-    if (unifiedDriftManager.isReady()) {
-      console.log('✅ Drift already initialized');
-      this.cleanup();
-      return;
+    try {
+      // ✅ PERFORMANCE: Use require to avoid circular dependencies
+      const { unifiedDriftManager } = require('./unifiedDriftManager');
+      const { store } = require('@/shared/state/store');
+      
+      // Check if drift is already initialized
+      if (unifiedDriftManager.isReady()) {
+        console.log('✅ Drift already initialized');
+        this.cleanup();
+        return;
+      }
+      
+      // Check if wallet is available in Redux
+      const state = store.getState();
+      const { address, isLoggedIn } = state.auth;
+      
+      if (!address || !isLoggedIn) {
+        // Wallet not ready yet, will retry on next interval
+        return;
+      }
+      
+      // Wallet address is ready, but we need the wallet provider
+      // The wallet provider will call our callback when ready
+      console.log('📊 Wallet address detected:', address.slice(0, 8) + '...');
+    } catch (error) {
+      console.warn('⚠️ Error checking wallet state:', error);
     }
-    
-    // Check if wallet is available in Redux
-    const state = store.getState();
-    const { address, isLoggedIn } = state.auth;
-    
-    if (!address || !isLoggedIn) {
-      // Wallet not ready yet, will retry on next interval
-      return;
-    }
-    
-    // Wallet address is ready, but we need the wallet provider
-    // The wallet provider will call our callback when ready
-    console.log('📊 Wallet address detected:', address.slice(0, 8) + '...');
   }
   
   /**
@@ -72,27 +81,34 @@ class DriftBackgroundInitializer {
     signAllTransactions: any,
     signMessage: any
   ) {
-    // Check if already initialized
-    if (unifiedDriftManager.isReady()) {
-      console.log('✅ Drift already initialized');
-      this.cleanup();
-      return;
+    try {
+      // ✅ PERFORMANCE: Use require to avoid circular dependencies
+      const { unifiedDriftManager } = require('./unifiedDriftManager');
+      
+      // Check if already initialized
+      if (unifiedDriftManager.isReady()) {
+        console.log('✅ Drift already initialized');
+        this.cleanup();
+        return;
+      }
+      
+      // Check if already initializing
+      if (this.initPromise) {
+        console.log('⏳ Drift initialization already in progress');
+        return;
+      }
+      
+      // Start initialization in background
+      this.initPromise = this.initializeInBackground(
+        walletAddress,
+        wallet,
+        signTransaction,
+        signAllTransactions,
+        signMessage
+      );
+    } catch (error) {
+      console.warn('⚠️ Error in onWalletReady:', error);
     }
-    
-    // Check if already initializing
-    if (this.initPromise) {
-      console.log('⏳ Drift initialization already in progress');
-      return;
-    }
-    
-    // Start initialization in background
-    this.initPromise = this.initializeInBackground(
-      walletAddress,
-      wallet,
-      signTransaction,
-      signAllTransactions,
-      signMessage
-    );
   }
   
   private async initializeInBackground(
@@ -105,20 +121,56 @@ class DriftBackgroundInitializer {
     try {
       console.log('🔄 Background drift initialization starting for:', walletAddress.slice(0, 8) + '...');
       
-      // Initialize drift service without blocking
-      await unifiedDriftManager.initializeWithWallet(
-        walletAddress,
-        wallet,
-        signTransaction,
-        signAllTransactions,
-        signMessage
-      );
+      // ✅ PERFORMANCE: Use require to avoid circular dependencies
+      const { unifiedDriftManager } = require('./unifiedDriftManager');
       
-      console.log('✅ Background drift initialization completed successfully');
-      this.cleanup();
+      // ✅ PERFORMANCE: Defer initialization to prevent blocking UI
+      await new Promise(resolve => {
+        const { InteractionManager } = require('react-native');
+        InteractionManager.runAfterInteractions(async () => {
+            try {
+              // Initialize drift service without blocking
+              await unifiedDriftManager.initializeWithWallet(
+                walletAddress,
+                wallet,
+                signTransaction,
+                signAllTransactions,
+                signMessage
+              );
+              
+              console.log('✅ Background drift initialization completed successfully');
+              this.cleanup();
+              resolve(void 0);
+            } catch (error) {
+              console.error('❌ Background drift initialization failed:', error);
+              
+              // ✅ FIX: Update Redux state to error so UI can show proper error message
+              try {
+                const { store } = require('@/shared/state/store');
+                const { setServiceStatus } = require('@/shared/state/driftService/reducer');
+                store.dispatch(setServiceStatus('error'));
+                console.log('🔄 Updated drift service status to error for UI handling');
+              } catch (reduxError) {
+                console.warn('⚠️ Failed to update drift service status:', reduxError);
+              }
+              
+              resolve(void 0);
+            }
+          });
+      });
       
     } catch (error) {
       console.error('❌ Background drift initialization failed:', error);
+      
+      // ✅ FIX: Update Redux state to error so UI can show proper error message
+      try {
+        const { store } = require('@/shared/state/store');
+        const { setServiceStatus } = require('@/shared/state/driftService/reducer');
+        store.dispatch(setServiceStatus('error'));
+        console.log('🔄 Updated drift service status to error for UI handling');
+      } catch (reduxError) {
+        console.warn('⚠️ Failed to update drift service status:', reduxError);
+      }
       
       // Retry after a short delay
       setTimeout(() => {
@@ -142,6 +194,23 @@ class DriftBackgroundInitializer {
    */
   stop() {
     this.cleanup();
+  }
+  
+  /**
+   * Reset for recovery - clear init promise so it can be re-triggered
+   */
+  resetForRecovery() {
+    console.log('🔄 Resetting drift background initializer for recovery...');
+    this.initPromise = null;
+    // This will allow the useDrift hook to re-trigger initialization
+  }
+  
+  /**
+   * Directly check for wallet - used by recovery system
+   */
+  checkForWalletDirectly() {
+    console.log('🔍 Direct wallet check triggered for recovery...');
+    this.checkForWallet();
   }
 }
 

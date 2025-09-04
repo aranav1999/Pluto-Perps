@@ -2,9 +2,9 @@ import React, { useRef, useState, useEffect, useCallback, forwardRef, useImperat
 import { View, Animated, Dimensions, StyleSheet, Pressable } from 'react-native';
 import { WebView } from 'react-native-webview';
 import LottieView from 'lottie-react-native';
+import { usePreloadedTradingView } from '@/shared/hooks/usePreloadedTradingView';
 
 import { getDriftDatafeedInstance } from '@/services/driftDatafeedService';
-import { driftWebSocketService } from '@/shared/services/driftWebSocketService';
 import { DriftChartDataProcessor } from '@/shared/utils/driftChartDataProcessor';
 import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
 import COLORS from '@/assets/colors';
@@ -17,8 +17,9 @@ import { store } from '@/shared/state/store';
 import { useSelector } from 'react-redux';
 import { RootState } from '@/shared/state/store';
 import { useAppDispatch } from '@/shared/hooks/useReduxHooks';
-import { showErrorNotification, showSuccessNotification } from '@/shared/state/notification/reducer';
-import { fetchUserPositions } from '@/shared/state/perpsPositions/reducer';
+import { fetchUserPositions, addOptimisticTPSL, confirmOptimisticTPSL } from '@/shared/state/perpsPositions/reducer';
+import { useToast } from '@/shared/contexts/ToastContext';
+import { selectCombinedTPSLForMarket } from '@/shared/state/perpsPositions/selectors';
 import { BN } from '@drift-labs/sdk';
 import { ConfirmClosePositionDrawer } from '@/shared/components/drawers';
 
@@ -100,6 +101,10 @@ export interface TradingViewChartRef {
     removePositionImmediately: (marketIndex: number) => void;
     rollbackPositionRemoval: (marketIndex: number, position: PositionData) => void;
     updatePositionPnL: (marketIndex: number, pnlValue: number, pnlPercentage: number, color: string) => void;
+    // ✅ NEW: Manual debugging and sync methods
+    forceSyncChartData: () => void;
+    clearAllChartLines: () => void;
+    debugChartState: () => void;
 }
 
 const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(({
@@ -117,6 +122,9 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
     positions = [],
     onPositionClose, // ✅ NEW: Position close callback prop
 }, ref) => {
+    // ✅ NEW: Check if chart has been pre-warmed
+    const { isPrewarmed } = usePreloadedTradingView();
+
     // WebView reference
     const webViewRef = useRef<WebView>(null);
 
@@ -180,20 +188,23 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
     // WebView URL
     const webViewUrlRef = useRef('https://tv-chart-perps.vercel.app/');
 
-    // Get position data from Redux
-    const { positions: reduxPositions } = usePerpsPositions();
-
     // Get current wallet address
     const walletAddress = useSelector((state: RootState) => state.auth.address);
 
+    // Get position data from Redux
+    const { positions: reduxPositions } = usePerpsPositions();
+
     // Redux dispatch for immediate updates
     const dispatch = useAppDispatch();
+    const { showToast } = useToast();
 
     // ✅ NEW: Track previous PnL values for real-time updates
     const previousPnLRef = useRef<Record<string, { pnl: number; pnlPercentage: number }>>({});
 
     // ✅ NEW: Track previous TP/SL signature for change detection
     const previousTPSLRef = useRef<string>('');
+
+
 
     // ✅ NEW: Position retry mechanism
     const pendingPositionsRef = useRef<PositionData[]>([]);
@@ -203,33 +214,32 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
     const [pendingClose, setPendingClose] = useState<{ positionId: string; marketIndex: number; position?: PositionData } | null>(null);
     const [isClosingInProgress, setIsClosingInProgress] = useState(false);
 
+    // ✅ NEW: Optimize loading when chart has been pre-warmed
+    useEffect(() => {
+        if (isPrewarmed) {
+            console.log('🚀 TradingViewChart: Chart has been pre-warmed, optimizing loading experience');
+            // The WebView should load faster since DNS resolution and initial page load already happened
+        }
+    }, [isPrewarmed]);
+
     // ✅ NEW: Color logic matching PerpPositionCard exactly
     const getProfitColor = useCallback((value: number): string => {
         if (isNaN(value) || value === null || value === undefined) return '#8E8E93'; // grey
-        if (value > 0) return '#34C759'; // green - matches HomeScreen.tsx
-        if (value < 0) return '#FF453A'; // red - matches HomeScreen.tsx  
+        if (value > 0) return COLORS.neonGreen; // neon green
+        if (value < 0) return COLORS.neonRed; // neon red 
         return '#8E8E93'; // grey
     }, []);
 
-    // ✅ NEW: Enhanced chart readiness detection
+    // ✅ ENHANCED: Chart readiness detection (removed timeframe blocking)
     const isChartFullyReady = useCallback((): boolean => {
         const ready = isWebViewLoadedRef.current &&
             isChartReady &&
             isWidgetReady &&
-            isTradingViewAPIReadyRef.current &&
-            !isTimeframeChanging;
-
-        console.log('🔍 TradingViewChart: Chart readiness check:', {
-            isWebViewLoaded: isWebViewLoadedRef.current,
-            isChartReady,
-            isWidgetReady,
-            isTradingViewAPIReady: isTradingViewAPIReadyRef.current,
-            isTimeframeChanging,
-            fullyReady: ready
-        });
+            isTradingViewAPIReadyRef.current;
+        // ✅ REMOVED: && !isTimeframeChanging - allows updates during timeframe changes
 
         return ready;
-    }, [isChartReady, isWidgetReady, isTimeframeChanging]);
+    }, [isChartReady, isWidgetReady]); // ✅ REMOVED: isTimeframeChanging dependency
 
     // ✅ NEW: Position retry mechanism
     const retryPendingPositions = useCallback(() => {
@@ -238,10 +248,6 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
         }
 
         const positions = pendingPositionsRef.current;
-        console.log('🔄 TradingViewChart: Retrying pending positions:', {
-            positionsCount: positions.length,
-            positions: positions.map(p => ({ id: p.id, symbol: p.symbol, entryPrice: p.entryPrice }))
-        });
 
         // Clear pending positions first
         pendingPositionsRef.current = [];
@@ -259,7 +265,6 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
                 };
 
                 webViewRef.current.postMessage(JSON.stringify(message));
-                console.log('✅ TradingViewChart: Successfully sent pending positions on retry');
             } catch (error) {
                 console.error('❌ TradingViewChart: Error sending pending positions on retry:', error);
                 // Put positions back in pending queue for another retry
@@ -269,20 +274,15 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
         }
     }, [isChartFullyReady]);
 
-    // ✅ NEW: Smart position sending with retry fallback
+    // ✅ ENHANCED: Smart position sending with better clearing and retry logic
     const sendPositionsToChart = useCallback((positions: PositionData[], reason: string = 'update') => {
-        console.log('📤 TradingViewChart: sendPositionsToChart called:', {
-            positionsCount: positions.length,
-            reason,
-            isChartFullyReady: isChartFullyReady(),
-            hasWebViewRef: !!webViewRef.current
-        });
-
         // If chart is not fully ready, queue positions for retry
         if (!isChartFullyReady() || !webViewRef.current) {
-            console.log('⏳ TradingViewChart: Chart not ready, queuing positions for retry:', {
+            console.log('⏳ Chart not ready, queuing positions:', {
                 positionsCount: positions.length,
-                reason
+                reason,
+                chartReady: isChartFullyReady(),
+                webViewReady: !!webViewRef.current
             });
 
             pendingPositionsRef.current = positions;
@@ -307,17 +307,53 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
                 payload: { positions },
                 timestamp: Date.now(),
                 reason,
-                sequenceId: Date.now()
+                sequenceId: Date.now(),
+                // ✅ ENHANCED: Force clear when sending empty positions
+                forceClear: positions.length === 0
             };
+
+            console.log('📡 [CHART MESSAGE] Sending to web chart with detailed TP/SL analysis:', {
+                type: message.type,
+                positionsCount: positions.length,
+                reason,
+                forceClear: message.forceClear,
+
+                // ✅ ENHANCED DEBUG: Show exact TP/SL data being sent
+                positions: positions.map(p => ({
+                    id: p.id,
+                    market: p.symbol,
+                    entryPrice: p.entryPrice,
+                    side: p.side,
+                    // ✅ CRITICAL: Show raw TP/SL values with type analysis
+                    stopLoss: {
+                        raw: p.stopLossPrice,
+                        type: typeof p.stopLossPrice,
+                        isNull: p.stopLossPrice === null,
+                        isUndefined: p.stopLossPrice === undefined,
+                        isNumber: typeof p.stopLossPrice === 'number',
+                        display: p.stopLossPrice ? `$${p.stopLossPrice.toFixed(2)}` : '--',
+                        shouldShow: !!(p.stopLossPrice && p.stopLossPrice > 0)
+                    },
+                    takeProfit: {
+                        raw: p.takeProfitPrice,
+                        type: typeof p.takeProfitPrice,
+                        isNull: p.takeProfitPrice === null,
+                        isUndefined: p.takeProfitPrice === undefined,
+                        isNumber: typeof p.takeProfitPrice === 'number',
+                        display: p.takeProfitPrice ? `$${p.takeProfitPrice.toFixed(2)}` : '--',
+                        shouldShow: !!(p.takeProfitPrice && p.takeProfitPrice > 0)
+                    }
+                })),
+
+                // ✅ TIMESTAMP: For debugging data consistency
+                messageTimestamp: message.timestamp,
+                localTimestamp: Date.now()
+            });
 
             webViewRef.current.postMessage(JSON.stringify(message));
             lastPositionSendAttemptRef.current = Date.now();
 
-            console.log('✅ TradingViewChart: Successfully sent positions to chart:', {
-                positionsCount: positions.length,
-                reason
-            });
-
+            console.log('✅ [CHART MESSAGE] Position data sent successfully');
             return true;
         } catch (error) {
             console.error('❌ TradingViewChart: Error sending positions to chart:', error);
@@ -330,9 +366,20 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
         }
     }, [isChartFullyReady, retryPendingPositions]);
 
-    // 🎯 VERIFICATION: This chart now uses the EXACT same position data as PerpPositionCard!
-    // Both components call usePerpsPositions() and get data from the same Redux state.
-    // Any position changes in PerpPositionCard will automatically reflect in chart position lines.
+    // 🎯 DATA SOURCE CONSISTENCY: This chart now uses the EXACT same data source as PerpPositionCard!
+    // 
+    // WHAT CHANGED:
+    // ✅ Both chart and PerpPositionCard use the same Redux selectors
+    // ✅ Both use selectCombinedTPSLForMarket() for TPSL data  
+    // ✅ Both get the same optimistic updates simultaneously
+    // ✅ Eliminated complex position conversion logic
+    // ✅ Added enhanced chart clearing for empty positions
+    // 
+    // BENEFITS:
+    // ✅ Perfect data consistency - no more chart/card mismatches
+    // ✅ Immediate TPSL updates reflect in both places instantly
+    // ✅ Simplified codebase - less complex data transformation
+    // ✅ Better debugging - single source of truth
 
     // ✅ POSITION LINE FIXES IMPLEMENTED:
     // 1. SYMBOL MATCHING: Robust matching with multiple symbol variants and case-insensitive matching
@@ -348,20 +395,19 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
     // - Symbol matching analysis 
     // - WebView message sending confirmations
     // - Web chart API errors
-    // ✅ CHART FIX: Convert Redux Position to PositionData format with filtering for chart display
-    const convertReduxPositionToPositionData = useCallback((reduxPosition: Position): PositionData | null => {
-        // ✅ ENHANCED DEBUG: Log all position states for debugging
-
-        // ✅ FIX ISSUE 1: Filter out optimistic positions to prevent duplicate lines
+    // ✅ SIMPLIFIED: Use same data source as PerpPositionCard for perfect consistency
+    const convertReduxPositionToPositionData = useCallback((reduxPosition: Position, combinedTPSLData: any): PositionData | null => {
+        // ✅ Filter out optimistic positions to prevent duplicate lines
         if (reduxPosition.isOptimistic) {
             return null;
         }
 
-        // ✅ FIX ISSUE 2: Filter out closing positions to prevent persistent lines
+        // ✅ Filter out closing positions to prevent persistent lines
         if ((reduxPosition as any).isClosing) {
             return null;
         }
 
+        // ✅ SIMPLIFIED: Use same conversion as PerpPositionCard - no complex TPSL fetching
         const convertedPosition: PositionData = {
             id: `position-${reduxPosition.marketIndex}`,
             entryPrice: reduxPosition.entryPrice,
@@ -370,155 +416,58 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
             size: reduxPosition.baseAssetAmount,
             pnl: reduxPosition.pnlValue,
             unrealizedPnl: reduxPosition.pnlValue,
-            symbol: reduxPosition.market,
-            // ✅ FIXED: Include pnlPercentage from Redux for consistent display with PerpPositionCard
+            symbol: `${reduxPosition.market}-PERP`,
             pnlPercentage: reduxPosition.pnlPercentage,
-            // ✅ NEW: Include color information for real-time updates
             pnlColor: getProfitColor(reduxPosition.pnlValue),
-            // ✅ NEW: Include TP/SL data for permanent lines
-            stopLossPrice: reduxPosition.stopLossPrice,
-            takeProfitPrice: reduxPosition.takeProfitPrice
+            // ✅ EXACT SAME LOGIC as PerpPositionCard lines 510, 532
+            stopLossPrice: (combinedTPSLData?.stopLossPrice || reduxPosition.stopLossPrice) || null,
+            takeProfitPrice: (combinedTPSLData?.takeProfitPrice || reduxPosition.takeProfitPrice) || null
         };
-
-        // ✅ DEBUG: Log TP/SL data conversion
-        console.log('🎯 Mobile Chart: Converting Redux position with TP/SL:', {
-            marketIndex: reduxPosition.marketIndex,
-            stopLossPrice: reduxPosition.stopLossPrice,
-            takeProfitPrice: reduxPosition.takeProfitPrice,
-            hasStopLoss: reduxPosition.stopLossPrice !== null && reduxPosition.stopLossPrice !== undefined,
-            hasTakeProfit: reduxPosition.takeProfitPrice !== null && reduxPosition.takeProfitPrice !== undefined,
-            convertedStopLoss: convertedPosition.stopLossPrice,
-            convertedTakeProfit: convertedPosition.takeProfitPrice
-        });
 
         return convertedPosition;
     }, [getProfitColor]);
 
-    // ✅ ENHANCED: Include PnL in position reference and detect PnL-only changes
-    const stablePositionReference = React.useMemo(() => {
-        const stableKey = reduxPositions.map(pos =>
-            `${pos.marketIndex}-${pos.entryPrice}-${pos.direction}-${pos.market}-${pos.pnlValue}-${pos.pnlPercentage}`
-        ).join('|');
+    // ✅ ULTRA SIMPLIFIED: Remove all complex memoization that was causing constant updates
+    // Just convert positions when needed, no complex dependency tracking
 
-        return stableKey;
-    }, [
-        reduxPositions.length,
-        reduxPositions.map(p => `${p.marketIndex}-${p.entryPrice}-${p.direction}-${p.market}-${p.pnlValue}-${p.pnlPercentage}`).join('|')
-    ]);
+    // ✅ CROSS-MARKET POSITION PERSISTENCE: 
+    // This component now shows ALL user positions across ALL markets on every chart
+    // 
+    // BEHAVIOR CHANGES:
+    // ✅ Market Switch: Switching from SOL-PERP to BTC-PERP will show BOTH SOL and BTC positions
+    // ✅ Timeframe Change: All positions persist when changing timeframes (1m, 5m, 1h, etc.)
+    // ✅ Position Labels: Each position shows its market symbol (e.g., "SOL-PERP", "BTC-PERP")
+    // ✅ TP/SL Orders: Take profit and stop loss lines persist across market switches
+    // ✅ Real-time PnL: PnL updates work for all positions regardless of current chart symbol
+    //
+    // TESTING SCENARIOS:
+    // 1. Open SOL-PERP position → Switch to BTC-PERP chart → SOL position should still be visible
+    // 2. Open multiple positions → Change timeframes → All positions should persist
+    // 3. Set TP/SL on one market → Switch to another market → TP/SL lines should remain
+    // 4. Close position from chart → Should work regardless of current chart symbol
+    // ✅ ENHANCED DATA SOURCE: Use exact same selectors as PerpPositionCard with comprehensive debugging
+    const allUserPositions = React.useMemo(() => {
+        if (!walletAddress) return [];
 
+        return reduxPositions
+            .filter(p => !p.isClosingOptimistically) // Only filter out closing positions
+            .map(reduxPosition => {
+                // ✅ Get combined TPSL data EXACTLY like PerpPositionCard does
+                const combinedTPSLData = selectCombinedTPSLForMarket(
+                    store.getState(),
+                    walletAddress,
+                    reduxPosition.marketIndex
+                );
 
-
-    // ✅ CRITICAL FIX: Structural reference should ONLY include positions that will actually be sent to chart
-    // This prevents infinite loops where reference includes closing positions but chart filters them out
-    const structuralPositionReference = React.useMemo(() => {
-        // ✅ ENHANCED: Filter out optimistic positions, legacy closing positions, AND new optimistic closing positions
-        const validPositions = reduxPositions.filter(p =>
-            !p.isOptimistic &&
-            !(p as any).isClosing &&
-            !p.isClosingOptimistically
-        );
-
-        // ✅ NEW: Log position filtering for optimistic closing states
-        const closingOptimistically = reduxPositions.filter(p => p.isClosingOptimistically);
-        if (closingOptimistically.length > 0) {
-            console.log('🔍 TradingViewChart: Filtering out optimistically closing positions:',
-                closingOptimistically.map(p => ({
-                    market: p.market,
-                    marketIndex: p.marketIndex,
-                    closingId: p.closingOptimisticId
-                }))
-            );
-        }
-
-        // ✅ FIXED: Include TP/SL prices in structural reference for real-time chart updates
-        const structuralKey = validPositions.map(pos =>
-            `${pos.marketIndex}-${pos.entryPrice}-${pos.direction}-${pos.market}-${pos.stopLossPrice || 'null'}-${pos.takeProfitPrice || 'null'}`
-        ).join('|');
-
-        return structuralKey;
-    }, [
-        reduxPositions.length,
-        // ✅ CRITICAL: Dependency must match the filtering logic + include TP/SL prices + optimistic closing state
-        reduxPositions.filter(p =>
-            !p.isOptimistic &&
-            !(p as any).isClosing &&
-            !p.isClosingOptimistically
-        ).map(p => `${p.marketIndex}-${p.entryPrice}-${p.direction}-${p.market}-${p.stopLossPrice || 'null'}-${p.takeProfitPrice || 'null'}`).join('|')
-    ]);
-
-    // ✅ ENHANCED: Separate PnL reference for PnL-only changes
-    const pnlOnlyReference = React.useMemo(() => {
-        const pnlKey = reduxPositions.map(pos =>
-            `${pos.marketIndex}-${pos.pnlValue}-${pos.pnlPercentage}`
-        ).join('|');
-
-
-
-        return pnlKey;
-    }, [
-        reduxPositions.length,
-        reduxPositions.map(p => `${p.marketIndex}-${p.pnlValue}-${p.pnlPercentage}`).join('|')
-    ]);
-
-    // ✅ IMPROVED: Filter positions based on structural reference
-    const currentSymbolPositions = React.useMemo(() => {
-
-
-        // ✅ IMPROVED: More robust symbol matching logic
-        const symbolVariants = [
-            symbol, // Original symbol (e.g., "SOL-PERP")
-            symbol.replace('-PERP', ''), // Remove -PERP (e.g., "SOL")
-            symbol.replace('DRIFT:', ''), // Remove DRIFT: prefix
-            symbol.replace('DRIFT:', '').replace('-PERP', ''), // Remove both (e.g., "SOL")
-            symbol.split('-')[0], // Take first part before dash (e.g., "SOL")
-        ];
-
-        // Handle "DRIFT:SOL-PERP" -> "SOL" with proper null checking
-        const colonSplit = symbol.split(':').pop();
-        if (colonSplit) {
-            const dashSplit = colonSplit.split('-')[0];
-            if (dashSplit) {
-                symbolVariants.push(dashSplit);
-            }
-        }
-
-        // Remove duplicates and undefined values
-        const uniqueSymbolVariants = Array.from(new Set(symbolVariants)).filter(Boolean);
-
-        // ✅ IMPROVED: Check multiple matching strategies
-        const matchingReduxPositions = reduxPositions.filter(pos => {
-            const positionMarket = pos.market;
-
-            const matches = {
-                exact: uniqueSymbolVariants.includes(positionMarket),
-                contains: uniqueSymbolVariants.some(variant => variant.includes(positionMarket)),
-                positionContains: uniqueSymbolVariants.some(variant => positionMarket.includes(variant)),
-                caseInsensitive: uniqueSymbolVariants.some(variant =>
-                    variant.toLowerCase() === positionMarket.toLowerCase()
-                )
-            };
-
-            const isMatch = Object.values(matches).some(Boolean);
-
-
-
-            return isMatch;
-        });
-
-        // ✅ CHART FIX: Convert and filter positions for chart display
-        // ✅ ENHANCED: Also filter out optimistically closing positions for chart display
-        const convertedPositions = matchingReduxPositions
-            .filter(p => !p.isClosingOptimistically) // Don't show positions that are closing optimistically
-            .map(reduxPosition => convertReduxPositionToPositionData(reduxPosition))
-            .filter((position): position is PositionData => position !== null); // Filter out null values
-
-        return convertedPositions;
-    }, [structuralPositionReference, symbol, convertReduxPositionToPositionData, reduxPositions]);
+                return convertReduxPositionToPositionData(reduxPosition, combinedTPSLData);
+            })
+            .filter((position): position is PositionData => position !== null);
+    }, [reduxPositions, walletAddress, convertReduxPositionToPositionData]);
 
     // ✅ NEW: Combine prop positions with Redux positions (Redux takes priority)
     const allPositions = React.useMemo(() => {
-        return [...currentSymbolPositions, ...positions];
-    }, [currentSymbolPositions, positions]);
+        return [...allUserPositions, ...positions];
+    }, [allUserPositions, positions]);
 
     // Format symbol for TradingView
     const formattedSymbol = symbol.includes(':') ? symbol : `DRIFT:${symbol}`;
@@ -544,11 +493,9 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
 
     // Initialize Drift datafeed
     useEffect(() => {
-        console.log('TradingViewChart: Initializing Drift datafeed');
         driftDatafeedRef.current = getDriftDatafeedInstance();
 
         return () => {
-            console.log('TradingViewChart: Cleaning up Drift datafeed');
             // Note: We don't destroy the singleton here as it might be used elsewhere
         };
     }, [symbol, onPriceChange, onVolumeChange]);
@@ -577,36 +524,73 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
         // Clear any existing data for this market in the processor
         dataProcessor.clearMarketData(marketKey);
 
-        driftWebSocketService.addEventListener(tradeEventKey, handleTradeData);
-
-        driftWebSocketService.subscribeToTrades(marketType, symbol);
-
         return () => {
-            // Remove event listener first
-            driftWebSocketService.removeEventListener(tradeEventKey, handleTradeData);
-
-            // Then unsubscribe from trades
-            driftWebSocketService.unsubscribeFromTrades(marketType, symbol);
-
             // Clear market data from processor
             dataProcessor.clearMarketData(marketKey);
         };
     }, [symbol, marketType, dataProcessor, marketKey, onPriceChange]);
 
-    // ✅ IMMEDIATE CHART UPDATE: Handle TP/SL cancellation from chart
+    // ✅ OPTIMISTIC TPSL CANCELLATION: Handle TP/SL cancellation from chart with immediate UI feedback
     const handleTPSLCancellation = useCallback(async (
         marketIndex: number,
         orderType: 'stopLoss' | 'takeProfit',
         cancelledPrice: number
     ) => {
-        try {
-            console.log(`🔄 Cancelling ${orderType} order from chart:`, {
-                marketIndex,
-                orderType,
-                cancelledPrice
-            });
+        if (!walletAddress) {
+            showToast('Wallet not connected', true, false);
+            return;
+        }
 
-            // Get drift service
+        // Find the current position to get current TP/SL prices
+        const currentPosition = reduxPositions.find(p => p?.marketIndex === marketIndex);
+        if (!currentPosition) {
+            console.error(`Position not found for market ${marketIndex}`);
+            showToast(`Position not found for market ${marketIndex}`, true, false);
+            return;
+        }
+
+        // Get current combined TP/SL data
+        const combinedTPSLData = selectCombinedTPSLForMarket(
+            store.getState(),
+            walletAddress,
+            marketIndex
+        );
+
+        // Determine current prices (use combined data which includes optimistic updates)
+        const currentStopLoss = combinedTPSLData?.stopLossPrice || currentPosition.stopLossPrice || null;
+        const currentTakeProfit = combinedTPSLData?.takeProfitPrice || currentPosition.takeProfitPrice || null;
+
+        console.log(`🎯 TPSL Cancellation initiated:`, {
+            orderType,
+            cancelledPrice,
+            currentStopLoss,
+            currentTakeProfit,
+            marketIndex
+        });
+
+        // ✅ STEP 1: IMMEDIATE OPTIMISTIC UPDATE - Cancel only the specified order
+        const optimisticId = `tpsl_cancel_${marketIndex}_${Date.now()}`;
+        const optimisticStopLoss = orderType === 'stopLoss' ? null : currentStopLoss;
+        const optimisticTakeProfit = orderType === 'takeProfit' ? null : currentTakeProfit;
+
+        // Dispatch optimistic update immediately for instant UI feedback
+        dispatch(addOptimisticTPSL({
+            walletAddress,
+            marketIndex,
+            stopLossPrice: optimisticStopLoss || undefined,
+            takeProfitPrice: optimisticTakeProfit || undefined,
+            optimisticId
+        }));
+
+        console.log(`⚡ Added optimistic TPSL cancellation for immediate UI feedback:`, {
+            optimisticId,
+            optimisticStopLoss,
+            optimisticTakeProfit,
+            cancelledOrderType: orderType
+        });
+
+        try {
+            // ✅ STEP 2: GET DRIFT SERVICE
             const driftService = unifiedDriftManager.isReady()
                 ? await unifiedDriftManager.waitForDriftService()
                 : null;
@@ -615,34 +599,22 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
                 throw new Error('Drift service not available');
             }
 
-            // Find the current position to get the position size
-            const currentPosition = reduxPositions.find(p => p?.marketIndex === marketIndex);
-            if (!currentPosition) {
-                throw new Error(`Position not found for market ${marketIndex}`);
-            }
-
-            // Use precise position size if available
+            // ✅ STEP 3: PREPARE PRECISE POSITION SIZE
             const positionSize = currentPosition.baseAssetAmountPrecise
                 ? new BN(currentPosition.baseAssetAmountPrecise)
                 : currentPosition.baseAssetAmount;
 
-            // Cancel the specific order by setting it to undefined (convert null to undefined)
-            const stopLossPrice = orderType === 'stopLoss' ? undefined : (currentPosition.stopLossPrice || undefined);
-            const takeProfitPrice = orderType === 'takeProfit' ? undefined : (currentPosition.takeProfitPrice || undefined);
-
-            console.log(`📤 Cancelling ${orderType} atomically:`, {
-                marketIndex,
-                positionSize: typeof positionSize === 'object' ? positionSize.toString() : positionSize,
-                stopLossPrice,
-                takeProfitPrice
+            console.log(`🔢 Using position size for TPSL cancellation:`, {
+                hasPrecise: !!currentPosition.baseAssetAmountPrecise,
+                positionSize: typeof positionSize === 'object' ? positionSize.toString() : positionSize
             });
 
-            // Use atomic update to cancel the order
+            // ✅ STEP 4: ATOMIC API CALL - Cancel only the specified order type
             const results = await driftService.updateStopLossAndTakeProfitAtomic(
                 marketIndex,
                 positionSize,
-                stopLossPrice,
-                takeProfitPrice,
+                optimisticStopLoss || undefined, // Only cancel specified order
+                optimisticTakeProfit || undefined, // Keep other order intact
                 'market'
             );
 
@@ -650,34 +622,58 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
                 throw new Error(results.error || 'Failed to cancel order');
             }
 
-            console.log(`✅ ${orderType} cancellation completed:`, results);
+            console.log(`✅ TPSL cancellation API call successful:`, {
+                txSignature: results.txSignature,
+                cancelledOrders: results.cancelledOrders,
+                placedOrders: results.placedOrders,
+                optimisticId
+            });
 
-            // ✅ IMMEDIATE CHART UPDATE: Force position refresh
-            if (walletAddress) {
-                dispatch(fetchUserPositions({
-                    walletAddress,
-                    forceRefresh: true,
-                    source: 'manual'
-                }));
-            }
-
-            // Show success notification
-            const orderTypeText = orderType === 'stopLoss' ? 'Stop Loss' : 'Take Profit';
-            dispatch(showSuccessNotification({
-                message: `${orderTypeText} cancelled successfully`
+            // ✅ STEP 5: CONFIRM OPTIMISTIC UPDATE
+            dispatch(confirmOptimisticTPSL({
+                walletAddress,
+                marketIndex,
+                optimisticId,
+                success: true
             }));
 
-        } catch (error) {
-            console.error(`❌ Failed to cancel ${orderType}:`, error);
+            // ✅ STEP 6: REFRESH POSITIONS FOR ACCURATE DATA
+            dispatch(fetchUserPositions({
+                walletAddress,
+                forceRefresh: true,
+                source: 'manual'
+            }));
 
+            // ✅ STEP 7: SUCCESS NOTIFICATION
+            const orderTypeText = orderType === 'stopLoss' ? 'Stop Loss' : 'Take Profit';
+            showToast(
+                `${orderTypeText} cancelled successfully`,
+                false, // isError
+                true   // isSuccess
+            );
+
+        } catch (error) {
+            console.error(`❌ TPSL cancellation failed:`, error);
+
+            // ✅ STEP 8: ROLLBACK OPTIMISTIC UPDATE ON ERROR
+            dispatch(confirmOptimisticTPSL({
+                walletAddress,
+                marketIndex,
+                optimisticId,
+                success: false
+            }));
+
+            // Show error notification
             const orderTypeText = orderType === 'stopLoss' ? 'Stop Loss' : 'Take Profit';
             const errorMessage = error instanceof Error ? error.message : 'Unknown error';
 
-            dispatch(showErrorNotification({
-                message: `Failed to cancel ${orderTypeText}: ${errorMessage}`
-            }));
+            showToast(
+                `Failed to cancel ${orderTypeText}: ${errorMessage}`,
+                true,  // isError
+                false  // isSuccess
+            );
         }
-    }, [reduxPositions, dispatch]);
+    }, [reduxPositions, dispatch, walletAddress, showToast]);
 
     // Handle messages from WebView
     const handleWebViewMessage = useCallback((event: any) => {
@@ -695,7 +691,6 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
                     break;
 
                 case 'CHART_READY':
-                    console.log('📈 TradingViewChart: CHART_READY received, setting up chart...');
                     setIsChartReady(true);
 
                     // Update symbol and interval after chart is ready
@@ -708,7 +703,6 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
 
                     // ✅ NEW: Check for TradingView API readiness after a short delay
                     chartReadinessCheckRef.current = setTimeout(() => {
-                        console.log('🔍 TradingViewChart: Checking TradingView API readiness...');
                         if (webViewRef.current) {
                             webViewRef.current.postMessage(JSON.stringify({
                                 type: 'CHECK_API_READINESS',
@@ -718,18 +712,18 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
                         }
                     }, 200);
 
+                    // ✅ REMOVED: Don't send positions here - handled by dedicated effect
+
                     onReady?.();
                     break;
 
                 case 'API_READY':
                     // ✅ NEW: Handle TradingView API readiness confirmation
-                    console.log('🎉 TradingViewChart: TradingView API is ready!');
                     isTradingViewAPIReadyRef.current = true;
                     setIsWidgetReady(true);
 
                     // Retry any pending positions now that API is ready
                     if (hasPendingPositions) {
-                        console.log('🔄 TradingViewChart: API ready, retrying pending positions...');
                         retryPendingPositions();
                     }
                     break;
@@ -764,7 +758,6 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
 
                     // ✅ NEW: Consider this as additional readiness signal
                     if (!isTradingViewAPIReadyRef.current) {
-                        console.log('📈 TradingViewChart: Data loaded, assuming API is ready');
                         isTradingViewAPIReadyRef.current = true;
                         setIsWidgetReady(true);
 
@@ -776,45 +769,186 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
                     break;
 
                 case 'INTERVAL_CHANGED':
-                    // ✅ FIXED: Coordinate timeframe changes with position management
-                    console.log('📊 TradingViewChart: Timeframe changed, coordinating position restoration');
-
-                    // Set timeframe changing state to prevent aggressive clearing
-                    setIsTimeframeChanging(true);
+                    // ✅ CRITICAL FIX: Enhanced timeframe change handling with proper web chart coordination and stale line cleanup
+                    const chartFullyReady = message.payload?.chartFullyReady || false;
+                    console.log('⚡ Chart timeframe changed:', {
+                        interval: message.payload?.interval,
+                        chartFullyReady,
+                        timestamp: message.payload?.timestamp
+                    });
 
                     // Clear any existing timeout
                     if (timeframeChangeTimeoutRef.current) {
                         clearTimeout(timeframeChangeTimeoutRef.current);
                     }
 
-                    // Re-send positions after timeframe change
-                    timeframeChangeTimeoutRef.current = setTimeout(() => {
+                    // ✅ ENHANCED: Clear stale position lines first to prevent multiple price labels
+                    const clearStaleAndRestorePositions = () => {
                         if (webViewRef.current && isChartReady) {
-                            const validPositions = allPositions.filter((p): p is PositionData => p !== null);
+                            console.log('🧹 [INTERVAL_CHANGED] Clearing stale position lines before restoration');
 
-                            // Re-send positions if any exist
-                            if (validPositions.length > 0) {
-                                console.log('📤 Re-sending position lines after timeframe change:', validPositions.length);
-                                webViewRef.current.postMessage(JSON.stringify({
-                                    type: 'SET_POSITION_LINES',
-                                    payload: { positions: validPositions },
-                                    timestamp: Date.now(),
-                                    reason: 'timeframe_changed',
-                                    sequenceId: Date.now() + 1000 // Higher priority sequence
-                                }));
-                            }
+                            // Step 1: Clear all existing position lines to prevent duplicates
+                            webViewRef.current.postMessage(JSON.stringify({
+                                type: 'CLEAR_ALL_LINES',
+                                payload: {},
+                                reason: 'timeframe_change_cleanup',
+                                timestamp: Date.now(),
+                                forceClear: true
+                            }));
 
-                            // Clear timeframe changing state after restoration
-                            setIsTimeframeChanging(false);
+                            // Step 2: Wait for cleanup then restore positions
+                            setTimeout(() => {
+                                if (webViewRef.current && isChartReady) {
+                                    const validPositions = allUserPositions.filter((p): p is PositionData => p !== null);
+
+                                    if (validPositions.length > 0) {
+                                        console.log(`🔄 [INTERVAL_CHANGED] Restoring ${validPositions.length} position lines after timeframe change:`, {
+                                            chartFullyReady,
+                                            interval: message.payload?.interval,
+                                            positions: validPositions.map(p => ({
+                                                id: p.id,
+                                                market: p.symbol,
+                                                side: p.side,
+                                                entryPrice: p.entryPrice,
+                                                stopLoss: p.stopLossPrice,
+                                                takeProfit: p.takeProfitPrice
+                                            }))
+                                        });
+
+                                        const timeframeMessage = {
+                                            type: 'SET_POSITION_LINES',
+                                            payload: { positions: validPositions },
+                                            timestamp: Date.now(),
+                                            reason: 'enhanced_timeframe_restore_clean_positions',
+                                            forceUpdate: true, // Bypass throttling
+                                            forceRecreate: true, // ✅ NEW: Force recreation for timeframe changes
+                                            clearFirst: true, // ✅ NEW: Ensure web chart clears before creating
+                                            sequenceId: Date.now() + 15000 // Highest priority
+                                        };
+
+                                        console.log('📡 [INTERVAL_CHANGED] Sending clean position restoration message to web chart:', {
+                                            messageType: timeframeMessage.type,
+                                            reason: timeframeMessage.reason,
+                                            forceRecreate: timeframeMessage.forceRecreate,
+                                            clearFirst: timeframeMessage.clearFirst,
+                                            positionsCount: validPositions.length,
+                                            interval: message.payload?.interval,
+                                            chartFullyReady,
+                                            webViewReady: !!webViewRef.current,
+                                            chartReady: isChartReady
+                                        });
+
+                                        webViewRef.current.postMessage(JSON.stringify(timeframeMessage));
+
+                                        console.log('✅ [INTERVAL_CHANGED] Clean position restoration message sent successfully');
+                                    } else {
+                                        console.log('🔄 No positions to restore after timeframe change');
+                                    }
+                                }
+                            }, 150); // Wait for cleanup to complete
                         }
-                    }, 600); // Slightly longer delay to ensure chart is fully ready
+                    };
+
+                    if (chartFullyReady) {
+                        // Web chart is ready, clear and restore immediately
+                        setTimeout(clearStaleAndRestorePositions, 50); // Small delay for safety
+                    } else {
+                        // Wait longer for chart to be ready
+                        timeframeChangeTimeoutRef.current = setTimeout(clearStaleAndRestorePositions, 500);
+                    }
+
+                    // ✅ REMOVED: Fallback can cause multiple overlapping position lines
+                    // The cleanup + restore approach above should be sufficient
                     break;
 
                 case 'SYMBOL_CHANGED':
+                    // ✅ CRITICAL FIX: Add position restoration logic with debouncing to prevent duplicates
+                    // When TradingView chart changes symbol, it clears all position lines
+                    const symbolChangeKey = `symbol_change_${message.payload?.symbol}`;
+                    const lastSymbolChange = (window as any).lastSymbolChangeTime || 0;
+                    const now = Date.now();
+
+                    // ✅ DEBOUNCE: Prevent duplicate symbol change handling within 1 second
+                    if (now - lastSymbolChange < 1000) {
+                        console.log('🔄 [SYMBOL_CHANGED] Debouncing duplicate symbol change event');
+                        break;
+                    }
+
+                    (window as any).lastSymbolChangeTime = now;
+
+                    const restorePositionsAfterSymbolChange = () => {
+                        if (webViewRef.current && isChartReady) {
+                            const validPositions = allUserPositions.filter((p): p is PositionData => p !== null);
+
+                            if (validPositions.length > 0) {
+                                console.log(`🔄 [SYMBOL_CHANGED] Restoring ${validPositions.length} position lines after symbol change:`, {
+                                    newSymbol: message.payload?.symbol,
+                                    positions: validPositions.map(p => ({
+                                        id: p.id,
+                                        market: p.symbol,
+                                        side: p.side,
+                                        entryPrice: p.entryPrice,
+                                        stopLoss: p.stopLossPrice,
+                                        takeProfit: p.takeProfitPrice
+                                    }))
+                                });
+
+                                const positionMessage = {
+                                    type: 'SET_POSITION_LINES',
+                                    payload: { positions: validPositions },
+                                    timestamp: Date.now(),
+                                    reason: 'symbol_change_restore_all_positions',
+                                    forceUpdate: true, // Bypass throttling
+                                    forceRecreate: true, // ✅ NEW: Force recreation even if structure seems same
+                                    sequenceId: Date.now() + 15000 // Highest priority
+                                };
+
+                                console.log('📡 [SYMBOL_CHANGED] Sending position restoration message to web chart:', {
+                                    messageType: positionMessage.type,
+                                    reason: positionMessage.reason,
+                                    forceRecreate: positionMessage.forceRecreate,
+                                    positionsCount: validPositions.length,
+                                    webViewReady: !!webViewRef.current,
+                                    chartReady: isChartReady
+                                });
+
+                                webViewRef.current.postMessage(JSON.stringify(positionMessage));
+
+                                console.log('✅ [SYMBOL_CHANGED] Position restoration message sent successfully');
+                            } else {
+                                console.log('🔄 [SYMBOL_CHANGED] No positions to restore after symbol change');
+                            }
+                        } else {
+                            console.warn('❌ [SYMBOL_CHANGED] Cannot restore positions - webView or chart not ready:', {
+                                hasWebView: !!webViewRef.current,
+                                isChartReady
+                            });
+                        }
+                    };
+
+                    // ✅ TIMING: Symbol changes need time for chart to load new symbol data
+                    setTimeout(restorePositionsAfterSymbolChange, 500); // Increased to 500ms for better reliability
+
+                    // ✅ FALLBACK: If web chart doesn't respond, try again with different approach
+                    setTimeout(() => {
+                        const validPositions = allUserPositions.filter((p): p is PositionData => p !== null);
+                        if (validPositions.length > 0 && webViewRef.current && isChartReady) {
+                            console.log('🔄 [SYMBOL_CHANGED] Fallback: Sending positions again in case web chart missed first message');
+
+                            webViewRef.current.postMessage(JSON.stringify({
+                                type: 'SET_POSITION_LINES',
+                                payload: { positions: validPositions },
+                                timestamp: Date.now(),
+                                reason: 'symbol_change_fallback_restore',
+                                forceUpdate: true,
+                                forceRecreate: true,
+                                sequenceId: Date.now() + 20000 // Even higher priority
+                            }));
+                        }
+                    }, 1000); // 1 second fallback
                     break;
 
                 case 'ERROR':
-                    console.error('TradingViewChart: Chart error:', message.payload?.error);
                     // Retry configuration if we get an error and haven't exceeded retries
                     if (!isChartReady && retryCount.current < maxRetries) {
                         retryCount.current++;
@@ -840,12 +974,6 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
                 case 'STOP_LOSS_CANCEL':
                     // Handle stop loss order cancellation from chart
                     if (message.payload?.positionId && message.payload?.stopLossPrice) {
-                        console.log('🔴 Stop Loss cancellation requested from chart:', {
-                            positionId: message.payload.positionId,
-                            stopLossPrice: message.payload.stopLossPrice,
-                            marketIndex: message.payload.marketIndex
-                        });
-
                         // ✅ IMPLEMENT: Cancel stop loss order and update chart immediately
                         handleTPSLCancellation(
                             parseInt(message.payload.marketIndex, 10),
@@ -858,12 +986,6 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
                 case 'TAKE_PROFIT_CANCEL':
                     // Handle take profit order cancellation from chart
                     if (message.payload?.positionId && message.payload?.takeProfitPrice) {
-                        console.log('🟢 Take Profit cancellation requested from chart:', {
-                            positionId: message.payload.positionId,
-                            takeProfitPrice: message.payload.takeProfitPrice,
-                            marketIndex: message.payload.marketIndex
-                        });
-
                         // ✅ IMPLEMENT: Cancel take profit order and update chart immediately
                         handleTPSLCancellation(
                             parseInt(message.payload.marketIndex, 10),
@@ -874,11 +996,6 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
                     break;
 
                 case 'POSITION_LINE_CLOSE':
-                    console.log('🔴 TradingViewChart: POSITION_LINE_CLOSE received from web chart:', {
-                        positionId: message.payload?.positionId,
-                        marketIndex: message.payload?.marketIndex,
-                        hasCallback: !!onPositionClose
-                    });
                     // ✅ NEW: Open confirmation drawer instead of immediate close
                     if (message.payload?.marketIndex) {
                         const marketIndex = parseInt(message.payload.marketIndex, 10);
@@ -895,11 +1012,10 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
                     }
                     break;
 
-                default:
-                    console.log('TradingViewChart: Unknown message type:', message.type);
+
             }
         } catch (error) {
-            console.error('TradingViewChart: Error parsing message:', error);
+            // Silent error handling for message parsing
         }
     }, [formattedSymbol, chartInterval, onPriceChange, onVolumeChange, onReady, isChartReady, dataProcessor, marketKey, onPositionClose, allPositions, handleTPSLCancellation]);
 
@@ -1014,9 +1130,10 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
         webViewRef.current?.postMessage(JSON.stringify(message));
     }, [isChartReady]);
 
-    // Handle prop changes without causing flicker
+    // ✅ SIMPLIFIED: Handle prop changes without complex dependencies
     useEffect(() => {
         if (isChartReady && formattedSymbol !== currentSymbol) {
+            console.log(`🔄 Chart symbol change: ${currentSymbol} → ${formattedSymbol}`);
             updateSymbol(formattedSymbol);
             setCurrentSymbol(formattedSymbol);
         }
@@ -1182,31 +1299,48 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
         }
     }, [isChartReady]);
 
-    // ✅ NEW: Immediate optimistic position removal for enhanced UX
+    // ✅ ENHANCED: Immediate optimistic position removal with comprehensive clearing
     const removePositionImmediately = useCallback((marketIndex: number) => {
-        console.log('🚀 TradingViewChart: Immediate position removal for market:', marketIndex);
-
         const positionId = `position-${marketIndex}`;
 
+        console.log('🗑️ [IMMEDIATE REMOVAL] Removing position immediately from chart:', {
+            marketIndex,
+            positionId,
+            isChartReady,
+            hasWebView: !!webViewRef.current
+        });
+
         if (webViewRef.current && isChartReady) {
+            // Step 1: Send immediate removal command
             webViewRef.current.postMessage(JSON.stringify({
                 type: 'REMOVE_POSITION_LINES',
                 payload: { positionId },
                 reason: 'optimistic_position_close',
                 timestamp: Date.now(),
-                immediate: true
+                immediate: true,
+                forceClear: true
             }));
 
-            console.log('✅ TradingViewChart: Sent immediate position removal message for market:', marketIndex);
-        } else {
-            console.warn('⚠️ TradingViewChart: Cannot remove position immediately - chart not ready');
+            console.log('✅ [IMMEDIATE REMOVAL] Sent immediate removal command');
+
+            // Step 2: Follow up with additional clear commands to ensure complete removal
+            setTimeout(() => {
+                if (webViewRef.current) {
+                    console.log('🧹 [IMMEDIATE REMOVAL] Sending follow-up clear command');
+                    webViewRef.current.postMessage(JSON.stringify({
+                        type: 'CLEAR_ALL_LINES',
+                        payload: {},
+                        reason: 'follow_up_after_immediate_close',
+                        timestamp: Date.now(),
+                        forceClear: true
+                    }));
+                }
+            }, 50);
         }
     }, [isChartReady]);
 
     // ✅ NEW: Rollback position removal on error
     const rollbackPositionRemoval = useCallback((marketIndex: number, position: PositionData) => {
-        console.log('🔄 TradingViewChart: Rolling back position removal for market:', marketIndex);
-
         if (webViewRef.current && isChartReady && position) {
             // Re-add the position lines
             webViewRef.current.postMessage(JSON.stringify({
@@ -1215,10 +1349,6 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
                 reason: 'rollback_position_close',
                 timestamp: Date.now()
             }));
-
-            console.log('✅ TradingViewChart: Rolled back position removal for market:', marketIndex);
-        } else {
-            console.warn('⚠️ TradingViewChart: Cannot rollback position removal - chart not ready or no position data');
         }
     }, [isChartReady]);
 
@@ -1241,140 +1371,364 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
         }
     }, [isChartReady]);
 
+    // ✅ NEW: Force sync chart data with current Redux state
+    const forceSyncChartData = useCallback(() => {
+        console.log('🔄 [FORCE SYNC] Manually forcing chart data synchronization');
+
+        if (!walletAddress) {
+            console.warn('❌ [FORCE SYNC] No wallet address available');
+            return;
+        }
+
+        // Get the freshest possible Redux state
+        const currentState = store.getState();
+        const freshPositions = currentState.perpsPositions.positions[walletAddress] || [];
+
+        console.log('🔄 [FORCE SYNC] Fresh Redux analysis:', {
+            totalPositions: freshPositions.length,
+            positions: freshPositions.map(p => {
+                const combinedTPSL = selectCombinedTPSLForMarket(currentState, walletAddress, p.marketIndex);
+                return {
+                    marketIndex: p.marketIndex,
+                    market: p.market,
+                    reduxSL: p.stopLossPrice,
+                    reduxTP: p.takeProfitPrice,
+                    combinedSL: combinedTPSL?.stopLossPrice,
+                    combinedTP: combinedTPSL?.takeProfitPrice,
+                    finalSL: (combinedTPSL?.stopLossPrice || p.stopLossPrice) || null,
+                    finalTP: (combinedTPSL?.takeProfitPrice || p.takeProfitPrice) || null
+                };
+            })
+        });
+
+        // Force update allUserPositions by triggering a refresh
+        if (webViewRef.current && isChartReady) {
+            sendPositionsToChart(allUserPositions, 'manual_force_sync');
+        }
+    }, [walletAddress, allUserPositions, sendPositionsToChart, isChartReady]);
+
+    // ✅ ENHANCED: Clear all chart lines with comprehensive approach
+    const clearAllChartLines = useCallback(() => {
+        console.log('🧹 [MANUAL CLEAR] Comprehensive chart line clearing initiated');
+
+        if (webViewRef.current && isChartReady) {
+            // Step 1: Send empty positions array
+            console.log('🧹 [MANUAL CLEAR] Step 1: Sending empty positions array');
+            sendPositionsToChart([], 'manual_clear_all');
+
+            // Step 2: Send secondary clear command
+            setTimeout(() => {
+                if (webViewRef.current) {
+                    console.log('🧹 [MANUAL CLEAR] Step 2: Sending secondary clear command');
+                    webViewRef.current.postMessage(JSON.stringify({
+                        type: 'CLEAR_ALL_LINES',
+                        payload: {},
+                        reason: 'manual_secondary_clear',
+                        timestamp: Date.now(),
+                        forceClear: true
+                    }));
+                }
+            }, 50);
+
+            // Step 3: Nuclear clear if needed
+            setTimeout(() => {
+                if (webViewRef.current) {
+                    console.log('🧹 [MANUAL CLEAR] Step 3: Sending nuclear clear command');
+                    webViewRef.current.postMessage(JSON.stringify({
+                        type: 'NUCLEAR_CLEAR_ALL',
+                        payload: {},
+                        reason: 'manual_nuclear_clear',
+                        timestamp: Date.now(),
+                        forceClear: true
+                    }));
+                }
+            }, 200);
+        }
+    }, [sendPositionsToChart, isChartReady]);
+
+    // ✅ NEW: Debug chart state 
+    const debugChartState = useCallback(() => {
+        console.log('🔍 [DEBUG STATE] Current chart component state:', {
+            walletAddress: walletAddress ? `${walletAddress.slice(0, 8)}...` : null,
+            isChartReady,
+            isChartFullyReady: isChartFullyReady(),
+            reduxPositionsCount: reduxPositions.length,
+            allUserPositionsCount: allUserPositions.length,
+
+            // ✅ DETAILED POSITION ANALYSIS
+            positionDetails: allUserPositions.map(p => ({
+                id: p.id,
+                market: p.symbol,
+                entryPrice: p.entryPrice,
+                side: p.side,
+                stopLoss: {
+                    value: p.stopLossPrice,
+                    willShow: !!(p.stopLossPrice && p.stopLossPrice > 0),
+                    display: p.stopLossPrice ? `$${p.stopLossPrice.toFixed(2)}` : '--'
+                },
+                takeProfit: {
+                    value: p.takeProfitPrice,
+                    willShow: !!(p.takeProfitPrice && p.takeProfitPrice > 0),
+                    display: p.takeProfitPrice ? `$${p.takeProfitPrice.toFixed(2)}` : '--'
+                }
+            })),
+
+            chartReadiness: {
+                isWebViewLoaded: isWebViewLoadedRef.current,
+                isChartReady,
+                isWidgetReady,
+                isTradingViewAPIReady: isTradingViewAPIReadyRef.current,
+                isTimeframeChanging,
+                hasPendingPositions
+            }
+        });
+
+        // testChartAPI() can be called separately if needed
+    }, [allUserPositions, isChartReady, isChartFullyReady, reduxPositions, walletAddress]);
+
     // ✅ REMOVED: clearAllOrderLines (not used since toolbar orders aren't implemented)
 
-    // ✅ NEW: Test chart API functionality
+    // ✅ ENHANCED: Test chart API and force data sync functionality
     const testChartAPI = useCallback(() => {
         if (webViewRef.current && isChartReady) {
+            console.log('🧪 [TEST] Testing chart API and position line functionality');
             webViewRef.current.postMessage(JSON.stringify({
                 type: 'TEST_CHART_API',
                 payload: {}
             }));
-        } else {
-            console.error('❌ TradingViewChart: Cannot test API - chart not ready:', {
-                hasWebViewRef: !!webViewRef.current,
-                isChartReady
-            });
+
+            // ✅ ENHANCED: Force data sync test
+            setTimeout(() => {
+                console.log('🧪 [TEST] FORCING COMPREHENSIVE DATA SYNC');
+
+                // Get fresh Redux state
+                const currentState = store.getState();
+                const freshPositions = walletAddress ? currentState.perpsPositions.positions[walletAddress] || [] : [];
+
+                console.log('🧪 [TEST] Fresh Redux data analysis:', {
+                    freshPositionCount: freshPositions.length,
+                    freshPositions: freshPositions.map(p => ({
+                        marketIndex: p.marketIndex,
+                        market: p.market,
+                        reduxSL: p.stopLossPrice,
+                        reduxTP: p.takeProfitPrice,
+                        // Get fresh combined data
+                        combinedSL: walletAddress ? selectCombinedTPSLForMarket(currentState, walletAddress, p.marketIndex)?.stopLossPrice : null,
+                        combinedTP: walletAddress ? selectCombinedTPSLForMarket(currentState, walletAddress, p.marketIndex)?.takeProfitPrice : null
+                    }))
+                });
+
+                // Force chart update with fresh data
+                const testPositions = allUserPositions.filter((p): p is PositionData => p !== null);
+                if (testPositions.length > 0) {
+                    console.log('🧪 [TEST] FORCING chart update with current positions:', testPositions.length);
+                    sendPositionsToChart(testPositions, 'manual_test_force_sync');
+                } else {
+                    console.log('🧪 [TEST] No positions available, sending empty array to clear chart');
+                    sendPositionsToChart([], 'manual_test_clear_all');
+                }
+            }, 1000);
         }
-    }, [isChartReady]);
+    }, [isChartReady, allUserPositions, sendPositionsToChart, walletAddress]);
 
 
 
     // ✅ ENHANCED: Smart position sending with retry mechanism and proper readiness detection
     const debouncedSendPositions = React.useCallback(
         debounce((positions: PositionData[], reason: string = 'debounced_update') => {
-            console.log('📤 TradingViewChart: debouncedSendPositions called:', {
-                positionsCount: positions.length,
-                reason,
-                isChartFullyReady: isChartFullyReady()
-            });
-
             sendPositionsToChart(positions, reason);
         }, 300), // 300ms debounce to prevent rapid sends
         [sendPositionsToChart, isChartFullyReady]
     );
 
-    // ✅ ENHANCED: Smart position sending effect with retry mechanism for late chart initialization
+    // ✅ ENHANCED POSITION EFFECT: Track both count and content changes + TP/SL execution detection
+    const positionCountRef = useRef(0);
+    const lastPositionSignatureRef = useRef('');
+    const previousPositionsRef = useRef<PositionData[]>([]);
+
     React.useEffect(() => {
-        // Skip during timeframe changes to avoid racing with chart reloads
-        if (isTimeframeChanging) {
-            debouncedSendPositions.cancel();
-            return;
+        const currentPositionCount = allUserPositions.length;
+        const previousPositionCount = positionCountRef.current;
+        const previousPositions = previousPositionsRef.current;
+
+        // Create signature from position data (including TPSL)
+        const currentPositionSignature = allUserPositions.map(p =>
+            `${p.id}:${p.stopLossPrice || 'null'}:${p.takeProfitPrice || 'null'}`
+        ).join('|');
+        const previousPositionSignature = lastPositionSignatureRef.current;
+
+        // ✅ NEW: Detect positions that were completely removed (including TP/SL execution)
+        const removedPositions = previousPositions.filter(prevPos =>
+            !allUserPositions.some(currentPos => currentPos.id === prevPos.id)
+        );
+
+        // ✅ NEW: Immediately remove chart lines for any removed positions
+        if (removedPositions.length > 0 && isChartReady && webViewRef.current) {
+            console.log('🧹 [POSITION REMOVAL] Detected removed positions (including TP/SL executions):', {
+                removedCount: removedPositions.length,
+                removedPositions: removedPositions.map(p => ({ id: p.id, market: p.symbol, side: p.side })),
+                reason: 'position_execution_or_close'
+            });
+
+            removedPositions.forEach(removedPos => {
+                const marketIndex = parseInt(removedPos.id.replace('position-', ''), 10);
+                if (!isNaN(marketIndex)) {
+                    console.log(`🗑️ [POSITION REMOVAL] Removing chart lines for ${removedPos.id}`);
+
+                    // Send immediate removal command
+                    webViewRef.current!.postMessage(JSON.stringify({
+                        type: 'REMOVE_POSITION_LINES',
+                        payload: { positionId: removedPos.id },
+                        reason: 'position_removal_detected',
+                        timestamp: Date.now(),
+                        forceClear: true
+                    }));
+                }
+            });
         }
 
-        // Filter out null positions for chart sending
-        const validPositions = allPositions.filter((p): p is PositionData => p !== null);
+        // Trigger on count change OR content change
+        const hasCountChanged = currentPositionCount !== previousPositionCount;
+        const hasContentChanged = currentPositionSignature !== previousPositionSignature;
 
-        console.log('📍 TradingViewChart: Enhanced position update effect triggered:', {
-            validPositionsCount: validPositions.length,
-            allPositionsCount: allPositions.length,
-            isChartFullyReady: isChartFullyReady(),
-            hasPendingPositions,
-            reason: validPositions.length === 0 ? 'no_valid_positions' : 'positions_updated'
-        });
+        if (hasCountChanged || hasContentChanged) {
+            positionCountRef.current = currentPositionCount;
+            lastPositionSignatureRef.current = currentPositionSignature;
+            previousPositionsRef.current = [...allUserPositions]; // Store current positions for next comparison
 
-        // ✅ IMMEDIATE CLEAR: Only send empty array if ALL positions are genuinely gone
-        if (validPositions.length === 0) {
-            console.log('🧹 TradingViewChart: Sending immediate clear for no valid positions');
-            debouncedSendPositions.cancel();
+            console.log('📊 [CHART DATA CHANGE] Position data changed, updating chart with detailed analysis:', {
+                previousCount: previousPositionCount,
+                currentCount: currentPositionCount,
+                hasCountChanged,
+                hasContentChanged,
+                change: currentPositionCount - previousPositionCount,
+                reason: hasCountChanged
+                    ? (currentPositionCount > previousPositionCount ? 'position_added' : 'position_removed')
+                    : 'tpsl_changed',
 
-            // Clear any pending positions
-            pendingPositionsRef.current = [];
-            setHasPendingPositions(false);
+                // ✅ ENHANCED: Show detailed signature comparison
+                signatures: {
+                    previous: previousPositionSignature,
+                    current: currentPositionSignature,
+                    differs: currentPositionSignature !== previousPositionSignature
+                },
 
-            // Send clear message using smart sending
-            sendPositionsToChart([], 'no_valid_positions');
-        } else {
-            // ✅ ENHANCED: Check for actual TP/SL CHANGES (not just existence)
-            const currentTPSLSignature = validPositions.map(p =>
-                `${p.id}:${p.stopLossPrice || 'null'}:${p.takeProfitPrice || 'null'}`
-            ).join('|');
+                // ✅ CRITICAL: Show detailed position analysis
+                positionAnalysis: allUserPositions.map(p => ({
+                    id: p.id,
+                    market: p.symbol,
+                    entryPrice: p.entryPrice,
+                    side: p.side,
 
-            const previousTPSLSignature = previousTPSLRef.current || '';
-            const hasTPSLChanges = currentTPSLSignature !== previousTPSLSignature;
+                    // ✅ DETAILED TP/SL ANALYSIS
+                    tpsl: {
+                        sl: {
+                            value: p.stopLossPrice,
+                            display: p.stopLossPrice ? `$${p.stopLossPrice.toFixed(2)}` : '--',
+                            willShowOnChart: !!(p.stopLossPrice && p.stopLossPrice > 0),
+                            type: typeof p.stopLossPrice,
+                            isNull: p.stopLossPrice === null
+                        },
+                        tp: {
+                            value: p.takeProfitPrice,
+                            display: p.takeProfitPrice ? `$${p.takeProfitPrice.toFixed(2)}` : '--',
+                            willShowOnChart: !!(p.takeProfitPrice && p.takeProfitPrice > 0),
+                            type: typeof p.takeProfitPrice,
+                            isNull: p.takeProfitPrice === null
+                        }
+                    }
+                })),
 
-            // Update TP/SL reference for next comparison
-            previousTPSLRef.current = currentTPSLSignature;
+                // ✅ SUMMARY: What should be visible
+                expectedChartLines: {
+                    totalPositions: currentPositionCount,
+                    totalSLLines: allUserPositions.filter(p => p.stopLossPrice && p.stopLossPrice > 0).length,
+                    totalTPLines: allUserPositions.filter(p => p.takeProfitPrice && p.takeProfitPrice > 0).length
+                }
+            });
 
-            if (hasTPSLChanges) {
-                // Send TP/SL updates immediately without debouncing
-                console.log('🎯 TradingViewChart: Detected TP/SL changes, sending immediate update');
-                sendPositionsToChart(validPositions, 'tpsl_changes_detected');
+            if (isChartFullyReady() && webViewRef.current) {
+                if (currentPositionCount === 0) {
+                    // All positions closed - comprehensive chart clearing
+                    console.log('🧹 [CHART DATA CHANGE] All positions closed, performing comprehensive chart clearing');
+
+                    // ✅ ENHANCED: Send multiple clear commands to ensure complete removal
+                    sendPositionsToChart([], 'all_positions_closed');
+
+                    // ✅ ADDITIONAL: Send specific clear command for any persistent lines
+                    setTimeout(() => {
+                        if (webViewRef.current) {
+                            console.log('🧹 [ADDITIONAL CLEAR] Sending secondary clear command for persistent lines');
+                            webViewRef.current.postMessage(JSON.stringify({
+                                type: 'CLEAR_ALL_LINES',
+                                payload: {},
+                                reason: 'secondary_clear_after_position_close',
+                                timestamp: Date.now(),
+                                forceClear: true
+                            }));
+                        }
+                    }, 100);
+
+                    // ✅ NUCLEAR: Final clear command in case lines still persist
+                    setTimeout(() => {
+                        if (webViewRef.current) {
+                            console.log('🚨 [NUCLEAR CLEAR] Sending nuclear clear command for any remaining lines');
+                            webViewRef.current.postMessage(JSON.stringify({
+                                type: 'NUCLEAR_CLEAR_ALL',
+                                payload: {},
+                                reason: 'nuclear_clear_persistent_lines',
+                                timestamp: Date.now(),
+                                forceClear: true
+                            }));
+                        }
+                    }, 500);
+                } else {
+                    // Positions added or changed - update chart
+                    console.log('📊 [CHART DATA CHANGE] Sending updated positions to chart');
+                    sendPositionsToChart(allUserPositions, hasCountChanged ? 'position_count_changed' : 'position_content_changed');
+                }
             } else {
-                // For other changes, use debounced sending
-                debouncedSendPositions(validPositions, 'positions_updated');
+                console.log('⏳ [CHART DATA CHANGE] Chart not ready, will retry when ready');
             }
+        } else {
+            // Update reference even if no changes to track removals
+            previousPositionsRef.current = [...allUserPositions];
         }
-
-        return () => {
-            debouncedSendPositions.cancel();
-        };
-    }, [structuralPositionReference, isChartFullyReady, debouncedSendPositions, allPositions, isTimeframeChanging, sendPositionsToChart, hasPendingPositions]);
+    }, [allUserPositions, isChartFullyReady, sendPositionsToChart, isChartReady]);
 
     // ✅ NEW: Effect to retry pending positions when chart becomes ready
     React.useEffect(() => {
         if (isChartFullyReady() && hasPendingPositions) {
-            console.log('🚀 TradingViewChart: Chart became ready, retrying pending positions');
             retryPendingPositions();
         }
     }, [isChartFullyReady, hasPendingPositions, retryPendingPositions]);
 
-    // ✅ NEW: Effect to send existing positions when chart becomes fully ready for the first time
+    // ✅ REMOVED: TPSL changes are now handled in the main position effect above
+
+    // ✅ CRITICAL: Only send positions when chart becomes ready for the FIRST time
+    const chartReadyRef = useRef(false);
     React.useEffect(() => {
-        if (isChartFullyReady()) {
-            const validPositions = allPositions.filter((p): p is PositionData => p !== null);
+        if (isChartFullyReady() && !chartReadyRef.current) {
+            chartReadyRef.current = true;
 
-            console.log('🔄 TradingViewChart: Chart became ready, checking for positions to send:', {
-                validPositionsCount: validPositions.length,
-                allPositionsCount: allPositions.length,
-                chartWasReady: !!webViewRef.current,
-                symbol
-            });
+            console.log('📊 [CHART READY] Chart is ready, sending initial positions if any exist');
 
-            // ✅ IMPROVED: Always send positions when chart becomes ready (even if empty)
-            // This ensures chart is in sync with current position state
-            sendPositionsToChart(validPositions, 'chart_ready_sync');
-        }
-    }, [isChartFullyReady]); // Only depend on chart readiness, not position changes
-
-    // ✅ NEW: Additional effect to handle late-arriving position data
-    // This handles cases where positions arrive after chart is ready
-    React.useEffect(() => {
-        if (isChartFullyReady() && allPositions.length > 0) {
-            const validPositions = allPositions.filter((p): p is PositionData => p !== null);
-
+            // ✅ CRITICAL: Always send current positions when chart is ready
+            // This ensures positions are visible immediately after chart loads
+            const validPositions = allUserPositions;
             if (validPositions.length > 0) {
-                console.log('🔄 TradingViewChart: Late-arriving positions detected, ensuring they are sent to chart:', {
-                    positionsCount: validPositions.length
-                });
-
-                // Small delay to avoid race conditions with the main position sending effect
-                setTimeout(() => {
-                    sendPositionsToChart(validPositions, 'late_arriving_positions');
-                }, 50);
+                console.log('📊 [CHART READY] Sending', validPositions.length, 'positions to chart');
+                sendPositionsToChart(validPositions, 'chart_ready_initial_sync');
+            } else {
+                console.log('📊 [CHART READY] No positions to send');
             }
         }
-    }, [allPositions.length, isChartFullyReady, sendPositionsToChart]);
+    }, [isChartFullyReady]); // Only depend on chart readiness
+
+    // ✅ DISABLED: This was also causing excessive updates
+    // React.useEffect(() => {
+    //     // Late arriving positions will be handled by manual triggers only
+    // }, []);
 
     // ✅ ENHANCED: Clean up all timeouts and refs on unmount
     useEffect(() => {
@@ -1394,8 +1748,7 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
         };
     }, []);
 
-    // ✅ SIMPLIFIED: Single effect to handle position removal when positions change to closing state
-    // This replaces multiple conflicting removal effects with one clear mechanism
+    // ✅ ENHANCED: Handle position removal when positions change to closing state
     const previousPositionStatesRef = useRef<Map<number, boolean>>(new Map());
 
     useEffect(() => {
@@ -1417,19 +1770,45 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
             }
         });
 
-        // Send immediate removal for newly closing positions
+        // ✅ ENHANCED: Immediate removal for newly closing positions with comprehensive clearing
         if (newlyClosingPositions.length > 0) {
-            console.log('🚀 TradingViewChart: Removing positions that just changed to closing state:', newlyClosingPositions);
+            console.log('🧹 [CLOSING POSITIONS] Detected newly closing positions, removing from chart:', newlyClosingPositions);
 
             newlyClosingPositions.forEach(marketIndex => {
                 const positionId = `position-${marketIndex}`;
+
+                // Send immediate removal command
                 webViewRef.current!.postMessage(JSON.stringify({
                     type: 'REMOVE_POSITION_LINES',
                     payload: { positionId },
                     reason: 'position_newly_closing',
-                    timestamp: Date.now()
+                    timestamp: Date.now(),
+                    forceClear: true
                 }));
+
+                console.log(`🗑️ [CLOSING POSITIONS] Sent removal command for position ${marketIndex}`);
             });
+
+            // ✅ ENHANCED: Also send comprehensive clear if all positions are closing
+            const totalClosingPositions = reduxPositions.filter(pos =>
+                (pos as any).isClosing || pos.isClosingOptimistically
+            ).length;
+
+            if (totalClosingPositions === reduxPositions.length) {
+                console.log('🧹 [CLOSING POSITIONS] All positions are closing, sending comprehensive clear');
+
+                setTimeout(() => {
+                    if (webViewRef.current) {
+                        webViewRef.current.postMessage(JSON.stringify({
+                            type: 'CLEAR_ALL_LINES',
+                            payload: {},
+                            reason: 'all_positions_closing',
+                            timestamp: Date.now(),
+                            forceClear: true
+                        }));
+                    }
+                }, 100);
+            }
         }
 
         // Update the reference for next comparison
@@ -1443,7 +1822,7 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
             return;
         }
 
-        // ✅ CRITICAL FIX: Process ALL Redux positions for PnL updates, not just filtered ones
+        // ✅ FIXED: Process ALL Redux positions for PnL updates across all markets
         const allReduxPositionsForPnL = positions
             .map(reduxPosition => {
                 // Convert to PositionData but DON'T filter out closing positions for PnL updates
@@ -1455,40 +1834,13 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
                     size: reduxPosition.baseAssetAmount,
                     pnl: reduxPosition.pnlValue,
                     unrealizedPnl: reduxPosition.pnlValue,
-                    symbol: reduxPosition.market,
+                    symbol: `${reduxPosition.market}-PERP`, // Consistent formatting for cross-market display
                     pnlPercentage: reduxPosition.pnlPercentage,
                     pnlColor: getProfitColor(reduxPosition.pnlValue)
                 };
                 return positionData;
-            })
-            .filter(position => {
-                // Only filter by symbol matching, NOT by closing state
-                const symbolVariants = [
-                    symbol,
-                    symbol.replace('-PERP', ''),
-                    symbol.replace('DRIFT:', ''),
-                    symbol.replace('DRIFT:', '').replace('-PERP', ''),
-                    symbol.split('-')[0],
-                ];
-
-                const colonSplit = symbol.split(':').pop();
-                if (colonSplit) {
-                    const dashSplit = colonSplit.split('-')[0];
-                    if (dashSplit) {
-                        symbolVariants.push(dashSplit);
-                    }
-                }
-
-                const uniqueSymbolVariants = Array.from(new Set(symbolVariants)).filter(Boolean);
-                const positionMarket = position.symbol || '';
-
-                return uniqueSymbolVariants.some(variant =>
-                    variant === positionMarket ||
-                    variant.includes(positionMarket) ||
-                    positionMarket.includes(variant) ||
-                    variant.toLowerCase() === positionMarket.toLowerCase()
-                );
             });
+        // ✅ REMOVED: Symbol filtering - now updates PnL for ALL positions across ALL markets
 
         let pnlUpdatesCount = 0;
         let initialValuesSet = 0;
@@ -1523,36 +1875,19 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
                         timestamp: Date.now()
                     }));
                     pnlUpdatesCount++;
-
-                    // ✅ NEW: Enhanced logging for real-time color updates
-                    console.log(`🎨 Real-time PnL color update for ${position.id}: ${currentPnL.pnl.toFixed(2)} (${pnlColor})`);
                 }
 
                 previousPnLRef.current[positionKey] = currentPnL;
             }
         });
 
-    }, [isChartReady, getProfitColor, symbol]);
+    }, [isChartReady, getProfitColor]); // ✅ REMOVED: symbol dependency for cross-market PnL updates
 
-    // ✅ ENHANCED: Separate effect for real-time PnL updates only (now using ALL positions)
-    React.useEffect(() => {
-        // ✅ CRITICAL FIX: Only send PnL updates for positions that still exist in structural reference
-        // This prevents race conditions where PnL effect has stale position data after positions are closed
-        if (isChartReady && reduxPositions.length > 0) {
-            // Filter positions to only include those that are in the current structural reference
-            const validPositionsForPnL = reduxPositions.filter(position => {
-                const positionKey = `${position.marketIndex}-${position.entryPrice}-${position.direction}-${position.market}`;
-                return structuralPositionReference.includes(positionKey);
-            });
-
-
-
-            if (validPositionsForPnL.length > 0) {
-                sendPnLUpdatesForAllPositions(validPositionsForPnL);
-            } else {
-            }
-        }
-    }, [pnlOnlyReference, isChartReady, sendPnLUpdatesForAllPositions, reduxPositions, structuralPositionReference]);
+    // ✅ DISABLED: PnL updates were also causing excessive chart updates
+    // React.useEffect(() => {
+    //     // PnL updates will be included automatically when positions are sent
+    //     // No need for separate PnL-only updates that were interfering
+    // }, []);
 
 
 
@@ -1567,6 +1902,10 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
         removePositionImmediately,
         rollbackPositionRemoval,
         updatePositionPnL,
+        // ✅ NEW: Manual debugging and sync methods
+        forceSyncChartData,
+        clearAllChartLines,
+        debugChartState,
     }), [
         changeSymbol,
         changeTimeframe,
@@ -1575,7 +1914,10 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
         testChartAPI,
         removePositionImmediately,
         rollbackPositionRemoval,
-        updatePositionPnL
+        updatePositionPnL,
+        forceSyncChartData,
+        clearAllChartLines,
+        debugChartState
     ]);
 
     return (
@@ -1587,12 +1929,12 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
                         source={perpsGraphLoadingAnimation}
                         style={{
                             width: screenWidth,
-                            height: height * 1.2,
+                            height: height * 0.9,
                             alignSelf: 'stretch',
-                            position: 'absolute',
+                            position: 'relative',
                             left: 0,
                             right: 0,
-                            top: -15
+                            top: -12
                         }}
                         autoPlay={true}
                         loop={true}
@@ -1622,7 +1964,6 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
                     onLoadStart={handleWebViewLoadStart}
                     onLoadEnd={handleWebViewLoadEnd}
                     onError={error => {
-                        console.error('TradingViewChart: WebView error:', error);
                         setIsLoading(false);
                         isWebViewLoadedRef.current = false;
                         setIsChartReady(false);
@@ -1637,52 +1978,52 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
                     setSupportMultipleWindows={false}
                     // Disable caching and preloading
                     injectedJavaScriptBeforeContentLoaded={`
-                        window.isReactNativeWebView = true;
-                        // Set background color immediately to prevent white flash
-                        document.documentElement.style.backgroundColor = 'rgba(0, 19, 29, 1)';
-                        document.body.style.backgroundColor = 'rgba(0, 19, 29, 1)';
-                        
-                        // ✅ ENSURE CHART INTERACTION: Enable touch events for chart navigation
-                        document.addEventListener('DOMContentLoaded', function() {
-                            // Make sure touch events are not prevented
-                            document.body.style.touchAction = 'auto';
-                            document.documentElement.style.touchAction = 'auto';
-                        });
+                            window.isReactNativeWebView = true;
+                            // Set background color immediately to prevent white flash
+                            document.documentElement.style.backgroundColor = 'rgba(0, 19, 29, 1)';
+                            document.body.style.backgroundColor = 'rgba(0, 19, 29, 1)';
+                            
+                            // ✅ ENSURE CHART INTERACTION: Enable touch events for chart navigation
+                            document.addEventListener('DOMContentLoaded', function() {
+                                // Make sure touch events are not prevented
+                                document.body.style.touchAction = 'auto';
+                                document.documentElement.style.touchAction = 'auto';
+                            });
 
-                           // ✅ BLOCK EXTERNAL POPUPS (e.g., TradingView logo)
-                           (function(){
-                             try {
-                               const blockedHosts = ['tradingview.com', 'www.tradingview.com'];
-                               const _open = window.open;
-                               window.open = function(url){
+                               // ✅ BLOCK EXTERNAL POPUPS (e.g., TradingView logo)
+                               (function(){
                                  try {
-                                   if (url && blockedHosts.some(h => String(url).indexOf(h) !== -1)) {
-                                     return null;
-                                   }
-                                 } catch(e) {}
-                                 return _open ? _open.apply(window, arguments) : null;
-                               };
-
-                               // Intercept clicks on anchors pointing to blocked hosts
-                               document.addEventListener('click', function(e){
-                                 try {
-                                   var el = e.target;
-                                   while (el && el.tagName && el !== document.body) {
-                                     if (el.tagName.toLowerCase() === 'a') {
-                                       var href = el.getAttribute('href') || '';
-                                       if (blockedHosts.some(h => href.indexOf(h) !== -1)) {
-                                         e.preventDefault();
-                                         e.stopPropagation();
-                                         return false;
+                                   const blockedHosts = ['tradingview.com', 'www.tradingview.com'];
+                                   const _open = window.open;
+                                   window.open = function(url){
+                                     try {
+                                       if (url && blockedHosts.some(h => String(url).indexOf(h) !== -1)) {
+                                         return null;
                                        }
-                                     }
-                                     el = el.parentNode;
-                                   }
+                                     } catch(e) {}
+                                     return _open ? _open.apply(window, arguments) : null;
+                                   };
+
+                                   // Intercept clicks on anchors pointing to blocked hosts
+                                   document.addEventListener('click', function(e){
+                                     try {
+                                       var el = e.target;
+                                       while (el && el.tagName && el !== document.body) {
+                                         if (el.tagName.toLowerCase() === 'a') {
+                                           var href = el.getAttribute('href') || '';
+                                           if (blockedHosts.some(h => href.indexOf(h) !== -1)) {
+                                             e.preventDefault();
+                                             e.stopPropagation();
+                                             return false;
+                                           }
+                                         }
+                                         el = el.parentNode;
+                                       }
+                                     } catch(err) {}
+                                   }, true);
                                  } catch(err) {}
-                               }, true);
-                             } catch(err) {}
-                           })();
-                    `}
+                               })();
+                        `}
                 />
                 {/** Small invisible overlay to block taps on the TradingView logo button (bottom-left) */}
                 <Pressable
@@ -1722,20 +2063,39 @@ const TradingViewChart = forwardRef<TradingViewChartRef, TradingViewChartProps>(
                     }
                     try {
                         setIsClosingInProgress(true);
-                        // Optimistic: remove line immediately
+
+                        console.log('🚀 [POSITION CLOSE] Initiating position close with immediate chart clearing:', {
+                            marketIndex: pendingClose.marketIndex,
+                            positionId: `position-${pendingClose.marketIndex}`
+                        });
+
+                        // ✅ ENHANCED: Comprehensive immediate removal 
                         removePositionImmediately(pendingClose.marketIndex);
+
+                        // ✅ ADDITIONAL: Send comprehensive clear in case this was the last position
+                        setTimeout(() => {
+                            if (webViewRef.current) {
+                                console.log('🧹 [POSITION CLOSE] Sending additional clear commands');
+                                clearAllChartLines();
+                            }
+                        }, 100);
+
                         const result = await onPositionClose(pendingClose.marketIndex, pendingClose.position);
+
                         if (!result?.success) {
-                            // Rollback
+                            console.log('❌ [POSITION CLOSE] Position close failed, rolling back chart changes');
+                            // Rollback chart changes
                             if (pendingClose.position) {
                                 rollbackPositionRemoval(pendingClose.marketIndex, pendingClose.position);
                             }
                         } else {
+                            console.log('✅ [POSITION CLOSE] Position close successful, refreshing positions');
                             if (walletAddress) {
                                 dispatch(fetchUserPositions({ walletAddress, forceRefresh: true, source: 'manual' }));
                             }
                         }
                     } catch (err: any) {
+                        console.error('❌ [POSITION CLOSE] Error during position close:', err);
                         if (pendingClose?.position) {
                             rollbackPositionRemoval(pendingClose.marketIndex, pendingClose.position);
                         }
@@ -1756,7 +2116,7 @@ const styles = StyleSheet.create({
         backgroundColor: COLORS.backgroundHomeScreen,
     },
     loadingContainer: {
-        position: 'absolute',
+        position: 'relative',
         top: 0,
         left: 0,
         right: 0,

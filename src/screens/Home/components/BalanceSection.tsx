@@ -1,12 +1,11 @@
 import React, { useRef, useEffect, useImperativeHandle, forwardRef } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, Animated } from 'react-native';
-import { BlurView } from 'expo-blur';
 import COLORS from '@/assets/colors';
 import TYPOGRAPHY from '@/assets/typography';
 import Icons from '@/assets/svgs';
 import { BalanceSectionShimmer, Shimmer } from '@/shared/components';
 
-interface BalanceSectionProps {
+export interface BalanceSectionProps {
     activeTab: 'holdings' | 'perps';
     spotBalance: number;
     perpBalance: number;
@@ -21,6 +20,9 @@ interface BalanceSectionProps {
     accountCreationStep?: string;
     solBalance?: number;
     driftServiceReady?: boolean;
+    hasAccountMismatch?: boolean;
+    // Cross margin modal handler
+    onOpenCrossMarginModal?: () => void;
     // NEW: Gesture support props
     isGestureActive?: boolean;
     gestureProgress?: number;
@@ -46,6 +48,9 @@ export const BalanceSection = forwardRef<BalanceSectionRef, BalanceSectionProps>
     accountCreationStep,
     solBalance = 0,
     driftServiceReady,
+    hasAccountMismatch = false,
+    // Cross margin modal handler
+    onOpenCrossMarginModal,
     // NEW: Gesture support props
     isGestureActive = false,
     gestureProgress = 0,
@@ -145,8 +150,8 @@ export const BalanceSection = forwardRef<BalanceSectionRef, BalanceSectionProps>
 
     // NEW: Smart button rendering function
     const renderPerpsButton = () => {
-        // Service not ready - show grayed disabled "Transfer to Spot" button (no container)
-        if (!driftServiceReady) {
+        // Service not ready or account mismatch - show disabled deposit
+        if (!driftServiceReady || hasAccountMismatch) {
             return (
                 <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                     <Icons.arrowRIght
@@ -155,12 +160,14 @@ export const BalanceSection = forwardRef<BalanceSectionRef, BalanceSectionProps>
                         color={COLORS.greyMid}
                         style={styles.rotatedArrow}
                     />
-                    <Text style={[styles.transferButtonText, { color: COLORS.greyMid }]}>Transfer to Spot</Text>
+                    <Text style={[styles.transferButtonText, { color: COLORS.greyMid }]}>
+                        Deposit to Perps
+                    </Text>
                 </View>
             );
         }
 
-        // Account exists - show transfer
+        // Account exists - show active transfer
         if (hasDriftUserAccount && onTransferToPerps) {
             return (
                 <TouchableOpacity style={styles.transferButton} onPress={onTransferToPerps}>
@@ -169,42 +176,20 @@ export const BalanceSection = forwardRef<BalanceSectionRef, BalanceSectionProps>
             );
         }
 
-        // No account, insufficient SOL
-        if (solBalance < 0.035) {
-            return (
-                <TouchableOpacity style={[styles.transferButton, styles.warningButton]} disabled>
-                    <Text style={[styles.transferButtonText, styles.warningText]}>
-                        Need 0.035 SOL for Account
-                    </Text>
-                </TouchableOpacity>
-            );
-        }
-
-        // No account, sufficient SOL - show create account
-        if (onCreateAccount) {
-            return (
-                <TouchableOpacity
-                    style={[styles.transferButton, isCreatingAccount && styles.loadingButton]}
-                    onPress={onCreateAccount}
-                    disabled={isCreatingAccount}
-                >
-                    {isCreatingAccount ? (
-                        <>
-                            <ActivityIndicator size="small" color={COLORS.white} />
-                            <Text style={styles.transferButtonText}>
-                                {accountCreationStep || 'Creating Account...'}
-                            </Text>
-                        </>
-                    ) : (
-                        <>
-                            <Text style={styles.transferButtonText}>Create Perps Account</Text>
-                        </>
-                    )}
-                </TouchableOpacity>
-            );
-        }
-
-        return null;
+        // No account (normal case) - show disabled deposit (not create account)
+        return (
+            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                <Icons.arrowRIght
+                    width={12}
+                    height={12}
+                    color={COLORS.greyMid}
+                    style={styles.rotatedArrow}
+                />
+                <Text style={[styles.transferButtonText, { color: COLORS.greyMid }]}>
+                    Deposit to Perps
+                </Text>
+            </View>
+        );
     };
 
     if (showShimmer) {
@@ -214,7 +199,6 @@ export const BalanceSection = forwardRef<BalanceSectionRef, BalanceSectionProps>
     return (
         <View style={styles.container}>
             <View style={styles.balanceCard}>
-                <BlurView intensity={10} style={styles.blurView} />
 
                 {/* Cross-fade content container */}
                 <View style={styles.contentContainer}>
@@ -253,42 +237,29 @@ export const BalanceSection = forwardRef<BalanceSectionRef, BalanceSectionProps>
                             </View>
 
                             {/* Holdings Button */}
-                            {!driftServiceReady ? (
-                                <Shimmer width={120} height={16} borderRadius={12} />
+                            {!driftServiceReady || hasAccountMismatch ? (
+                                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                                    <Icons.arrow_holdings width={16} height={16} color={COLORS.greyMid} style={{ transform: [{ rotate: '180deg' }] }} />
+                                    <Text style={[styles.transferButtonText, { color: COLORS.greyMid }]}>
+                                        Deposit to Perps
+                                    </Text>
+                                </View>
                             ) : hasDriftUserAccount && onTransferToPerps ? (
                                 <TouchableOpacity
                                     style={styles.transferButton}
                                     onPress={onTransferToPerps}
                                 >
-                                    <Icons.arrowRIght width={12} height={12} color={COLORS.neonGreen} />
+                                    <Icons.arrow_holdings width={16} height={16} color={COLORS.neonGreen} style={{ transform: [{ rotate: '180deg' }] }} />
                                     <Text style={styles.transferButtonText}>Deposit to Perps</Text>
                                 </TouchableOpacity>
-                            ) : solBalance < 0.035 ? (
-                                <TouchableOpacity style={[styles.transferButton, styles.warningButton]} disabled>
-                                    <Text style={[styles.transferButtonText, styles.warningText]}>
-                                        Need 0.035 SOL for Account
+                            ) : (
+                                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                                    <Icons.arrow_holdings width={16} height={16} color={COLORS.greyMid} style={{ transform: [{ rotate: '180deg' }] }} />
+                                    <Text style={[styles.transferButtonText, { color: COLORS.greyMid }]}>
+                                        Deposit to Perps
                                     </Text>
-                                </TouchableOpacity>
-                            ) : onCreateAccount ? (
-                                <TouchableOpacity
-                                    style={[styles.transferButton, isCreatingAccount && styles.loadingButton]}
-                                    onPress={onCreateAccount}
-                                    disabled={isCreatingAccount}
-                                >
-                                    {isCreatingAccount ? (
-                                        <>
-                                            <ActivityIndicator size="small" color={COLORS.white} />
-                                            <Text style={styles.transferButtonText}>
-                                                {accountCreationStep || 'Creating Account...'}
-                                            </Text>
-                                        </>
-                                    ) : (
-                                        <>
-                                            <Text style={styles.transferButtonText}>Create Perps Account</Text>
-                                        </>
-                                    )}
-                                </TouchableOpacity>
-                            ) : null}
+                                </View>
+                            )}
                         </View>
                     </Animated.View>
 
@@ -303,9 +274,16 @@ export const BalanceSection = forwardRef<BalanceSectionRef, BalanceSectionProps>
                     ]}>
                         <View style={styles.balanceContent}>
                             <View style={styles.balanceInfo}>
-                                <Text style={styles.balanceLabel}>Perps Balance</Text>
-                                {/* ✅ Show loading shimmer for balance text when drift service not ready, otherwise show cached balance */}
-                                {!driftServiceReady ? (
+                                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                                    <Text style={styles.balanceLabel}>Perps Balance</Text>
+                                    {onOpenCrossMarginModal && (
+                                        <TouchableOpacity onPress={onOpenCrossMarginModal} style={{ marginLeft: 6 }}>
+                                            <Icons.IButton width={16} height={16} />
+                                        </TouchableOpacity>
+                                    )}
+                                </View>
+                                {/* ✅ Show loading shimmer for balance text when drift service not ready, BUT if account mismatch show cached balance */}
+                                {!driftServiceReady && !hasAccountMismatch ? (
                                     <Shimmer width={80} height={18} borderRadius={12} />
                                 ) : (
                                     <Text style={styles.balanceAmount}>${availableCollateral.toFixed(2)}</Text>
@@ -314,12 +292,12 @@ export const BalanceSection = forwardRef<BalanceSectionRef, BalanceSectionProps>
 
                             {/* Perps Button */}
                             {hasDriftUserAccount && onTransferToSpot ? (
-                                (!driftServiceReady || availableCollateral <= 0) ? (
+                                (!driftServiceReady || hasAccountMismatch || availableCollateral <= 0) ? (
                                     // Disabled state - no container
                                     <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                                        <Icons.arrowRIght
-                                            width={12}
-                                            height={12}
+                                        <Icons.arrow_holdings
+                                            width={16}
+                                            height={16}
                                             color={COLORS.greyMid}
                                             style={styles.rotatedArrow}
                                         />
@@ -336,11 +314,11 @@ export const BalanceSection = forwardRef<BalanceSectionRef, BalanceSectionProps>
                                         style={styles.transferButton}
                                         onPress={onTransferToSpot}
                                     >
-                                        <Icons.arrowRIght
-                                            width={12}
-                                            height={12}
+                                        <Icons.arrow_holdings
+                                            width={16}
+                                            height={16}
                                             color={COLORS.neonGreen}
-                                            style={styles.rotatedArrow}
+                                            // style={styles.rotatedArrow}
                                         />
                                         <Text style={[
                                             styles.transferButtonText,
@@ -364,99 +342,91 @@ export const BalanceSection = forwardRef<BalanceSectionRef, BalanceSectionProps>
 BalanceSection.displayName = 'BalanceSection';
 
 const styles = StyleSheet.create({
-  container: {
-    marginTop: 8,
-    marginBottom: 8,
-    paddingHorizontal: 0,
-  },
-  balanceCard: {
-    backgroundColor: 'rgba(0, 19, 29, 1)',
-    borderRadius: 16,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
-    overflow: 'hidden',
-    shadowColor: 'rgba(0, 0, 0, 0.4)',
-    shadowOffset: {width: 0, height: 8},
-    shadowOpacity: 0.2,
-    shadowRadius: 24,
-    elevation: 12,
-  },
-  // NEW: Cross-fade content container with proper height
-  contentContainer: {
-    position: 'relative',
-  },
-  animatedContent: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-  },
-  balanceContent: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  balanceInfo: {
-    flex: 1,
-  },
-  balanceLabel: {
-    color: 'rgba(255, 255, 255, 0.6)',
-    fontSize: TYPOGRAPHY.size.xs,
-    fontWeight: TYPOGRAPHY.weights.regular,
-    marginBottom: 2,
-    letterSpacing: 0.1,
-  },
-  balanceAmount: {
-    color: COLORS.white,
-    fontSize: 22,
-    fontWeight: '600',
-    lineHeight: 26,
-  },
-  transferButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'transparent',
-    paddingHorizontal: 0,
-    paddingVertical: 4,
-  },
-  transferButtonText: {
-    color: COLORS.neonGreen,
-    fontSize: TYPOGRAPHY.size.xs,
-    fontWeight: TYPOGRAPHY.weights.semiBold,
-    marginLeft: 5,
-  },
-  rotatedArrow: {
-    transform: [{rotate: '180deg'}],
-  },
-  blurView: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    borderRadius: 16,
-  },
-  // NEW: Smart button styles
-  disabledButton: {
-    opacity: 0.6,
-    backgroundColor: COLORS.greyDark,
-  },
-  warningButton: {
-    backgroundColor: 'rgba(255, 59, 48, 0.1)', // Subtle red background
-    borderWidth: 1,
-    borderColor: 'rgba(255, 59, 48, 0.3)', // Subtle red border
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-  },
-  warningText: {
-    color: '#FF6B6B', // Softer red text
-    fontWeight: TYPOGRAPHY.weights.medium,
-  },
-  loadingButton: {
-    opacity: 0.8,
-  },
+    container: {
+        marginTop: 8,
+        marginBottom: 8,
+        paddingHorizontal: 0,
+    },
+    balanceCard: {
+        backgroundColor: 'rgba(255, 255, 255, 0.03)',
+        borderRadius: 16,
+        paddingVertical: 12,
+        paddingHorizontal: 16,
+        borderWidth: 1,
+        borderColor: 'rgba(255, 255, 255, 0.08)',
+        overflow: 'hidden',
+        shadowColor: 'rgba(0, 0, 0, 0.4)',
+        shadowOffset: { width: 0, height: 8 },
+        shadowOpacity: 0.2,
+        shadowRadius: 24,
+        elevation: 12,
+    },
+    // NEW: Cross-fade content container with proper height
+    contentContainer: {
+        position: 'relative',
+    },
+    animatedContent: {
+        position: 'absolute',
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+    },
+    balanceContent: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+    },
+    balanceInfo: {
+        flex: 1,
+    },
+    balanceLabel: {
+        color: COLORS.white,
+        fontSize: TYPOGRAPHY.size.sm,
+        fontWeight: TYPOGRAPHY.weights.medium,
+        marginBottom: 2,
+        letterSpacing: 0.1,
+    },
+    balanceAmount: {
+        color: COLORS.white,
+        fontSize: 22,
+        fontWeight: '600',
+        lineHeight: 26,
+    },
+    transferButton: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: 'transparent',
+        paddingHorizontal: 0,
+        paddingVertical: 4,
+    },
+    transferButtonText: {
+        color: COLORS.neonGreen,
+        fontSize: TYPOGRAPHY.size.sm,
+        fontWeight: TYPOGRAPHY.weights.semiBold,
+        marginLeft: 5,
+    },
+    rotatedArrow: {
+        transform: [{ rotate: '180deg' }],
+    },
+    // NEW: Smart button styles
+    disabledButton: {
+        opacity: 0.6,
+        backgroundColor: COLORS.greyDark,
+    },
+    warningButton: {
+        backgroundColor: 'rgba(255, 59, 48, 0.1)', // Subtle red background
+        borderWidth: 1,
+        borderColor: 'rgba(255, 59, 48, 0.3)', // Subtle red border
+        borderRadius: 8,
+        paddingHorizontal: 12,
+        paddingVertical: 6,
+    },
+    warningText: {
+        color: '#FF6B6B', // Softer red text
+        fontWeight: TYPOGRAPHY.weights.medium,
+    },
+    loadingButton: {
+        opacity: 0.8,
+    },
 }); 

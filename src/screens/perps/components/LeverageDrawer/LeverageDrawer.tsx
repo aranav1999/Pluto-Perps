@@ -28,27 +28,15 @@ import styles from './styles';
 import { minOrderSizePrefetchService } from '../../../../shared/services/minOrderSizePrefetchService';
 import { useAppSelector } from '../../../../shared/hooks';
 import { useToast } from '../../../../shared/contexts/ToastContext';
+import { getMarketImageUrl } from '../../../../shared/config/marketImages';
 import { BaseDrawer } from '../../../../shared/components/drawers/BaseDrawer';
 import { calculateLiquidationPrice } from '../../../../shared/config/markets';
 
 // Removed SmartLiquidationService - using custom liquidation calculation
 
-// Token image mapping - same as PerpPositionCard
+// ✅ UPDATED: Use dynamic S3 CDN image service instead of hardcoded mappings
 const getTokenImageUrl = (tokenSymbol: string): string => {
-    const tokenImages: Record<string, string> = {
-        'BTC': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/9n4nbM75f5Ui33ZbPYXn59EwSgE8CGsHtAeTH5YFeJ9E/logo.png',
-        'SOL': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/So11111111111111111111111111111111111111112/logo.png',
-        'ETH': 'https://drift-public.s3.eu-central-1.amazonaws.com/assets/icons/markets/eth-v1.svg',
-        'SUI': 'https://pbs.twimg.com/profile_images/1928528183466373120/4xpp6RSr_400x400.jpg',
-        'WIF': 'https://dd.dexscreener.com/ds-data/tokens/solana/EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm.png',
-        'TAO': 'https://s2.coinmarketcap.com/static/img/coins/64x64/22974.png',
-        'XRP': 'https://pbs.twimg.com/profile_images/1864533793945640960/7aJUzLpc_400x400.jpg',
-        'BNB': 'https://drift-public.s3.eu-central-1.amazonaws.com/assets/icons/markets/bnb.svg',
-        '1MBONK': 'https://arweave.net/hQiPZOsRZXGXBJd_82PhVdlM_hACsT_q6wqwf5cSY7I',
-        'HYPE': 'https://pbs.twimg.com/profile_images/1646991609416806408/vKLEZxhh_400x400.png'
-    };
-
-    return tokenImages[tokenSymbol] || tokenImages['SOL']; // fallback to SOL
+    return getMarketImageUrl(tokenSymbol);
 };
 
 // Custom Header Component - Centered with arrows
@@ -162,7 +150,7 @@ const RulerTick = React.memo(({ item, index, scrollX, selectedLeverage }: { item
                     },
                     animatedTextStyle,
                 ]}>
-                    {item === 1.1 ? '1.1' : `${item}`}
+                    {item === 1.0 ? '1.0' : `${Math.round(item)}`}
                 </ReanimatedAnimated.Text>
             )}
 
@@ -204,7 +192,8 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
     selectedMarket,
     driftService,
 }) => {
-    const [leverage, setLeverage] = useState(1.1);
+    const [leverage, setLeverage] = useState(1.0);
+    const [realtimeLeverage, setRealtimeLeverage] = useState(1.0); // Real-time leverage for display
     const [stopLossPrice, setStopLossPrice] = useState<number | null>(null);
     const [takeProfitPrice, setTakeProfitPrice] = useState<number | null>(null);
     const [maxLeverage, setMaxLeverage] = useState<number>(100);
@@ -224,14 +213,14 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
     // Navigation and component refs
     const navigation = useNavigation();
     const flatListRef = useRef<FlatList>(null);
-    const previousLeverage = useRef(1.1);
+    const previousLeverage = useRef(1.0);
 
     const leverageValues = React.useMemo(() => {
-        // Ensure maxLeverage is at least 1.1
-        const validMaxLeverage = Math.max(1.1, maxLeverage);
+        // Ensure maxLeverage is at least 1.0
+        const validMaxLeverage = Math.max(1.0, maxLeverage);
 
-        // Create array from 1.1 to validMaxLeverage
-        const values = [1.1];
+        // Create array from 1.0 to validMaxLeverage
+        const values = [1.0];
 
         // Add integer values from 2 to floor(validMaxLeverage)
         const maxLeverageInt = Math.floor(validMaxLeverage);
@@ -252,6 +241,61 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
     }, [maxLeverage]);
 
     const scrollX = useSharedValue(0);
+
+    // Ref for debouncing leverage updates to prevent stuck values
+    const leverageUpdateTimeoutRef = useRef<NodeJS.Timeout>();
+
+    // Ref for tracking previous scroll position to detect center line crossings
+    const previousScrollPosition = useRef<number>(0);
+    const lastHapticLeverage = useRef<number>(1.0);
+
+    // Single source of truth function for scrolling to leverage value
+    const scrollToLeverageValue = useCallback((targetLeverage: number, animated: boolean = true) => {
+        const targetIndex = leverageValues.findIndex(v => v === targetLeverage);
+        if (targetIndex !== -1 && flatListRef.current) {
+            const targetOffset = targetIndex * ITEM_WIDTH;
+
+            // Update shared value immediately for UI consistency
+            scrollX.value = targetOffset;
+
+            // Scroll to position with proper timing
+            requestAnimationFrame(() => {
+                flatListRef.current?.scrollToOffset({
+                    offset: targetOffset,
+                    animated
+                });
+            });
+        }
+    }, [leverageValues, scrollX]);
+
+    // Debounced leverage update function to prevent rapid state changes
+    const updateLeverageFromScroll = useCallback((offsetX: number) => {
+        const centerIndex = Math.round(offsetX / ITEM_WIDTH);
+        const clampedIndex = Math.min(leverageValues.length - 1, Math.max(0, centerIndex));
+        const newLeverage = leverageValues[clampedIndex];
+
+        // ✅ IMPROVED: More accurate haptic feedback that only triggers once per leverage value
+        if (newLeverage && newLeverage !== lastHapticLeverage.current) {
+            // Single subtle haptic when crossing to a new leverage value
+            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+            lastHapticLeverage.current = newLeverage;
+        }
+
+        if (newLeverage && newLeverage !== leverage) {
+            const constrainedLeverage = Math.min(newLeverage, maxLeverage);
+
+            // Clear existing timeout to debounce updates
+            if (leverageUpdateTimeoutRef.current) {
+                clearTimeout(leverageUpdateTimeoutRef.current);
+            }
+
+            // Debounce leverage updates to prevent rapid changes
+            leverageUpdateTimeoutRef.current = setTimeout(() => {
+                setLeverage(constrainedLeverage);
+                previousLeverage.current = constrainedLeverage;
+            }, 30); // Optimized delay for responsive yet stable updates
+        }
+    }, [leverage, leverageValues, maxLeverage]);
 
     // Fast max leverage fetching from cache
     useEffect(() => {
@@ -283,29 +327,26 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
     // Reset and constrain leverage when maxLeverage changes
     useEffect(() => {
         if (maxLeverage > 0) {
-            // If current leverage exceeds new max leverage, reset to 1.1
+            // If current leverage exceeds new max leverage, reset to 1.0
             if (leverage > maxLeverage) {
-                console.log(`📊 LeverageDrawer: Current leverage ${leverage}x exceeds new max ${maxLeverage}x, resetting to 1.1x`);
-                setLeverage(1.1);
-                previousLeverage.current = 1.1;
+                console.log(`📊 LeverageDrawer: Current leverage ${leverage}x exceeds new max ${maxLeverage}x, resetting to 1.0x`);
 
-                // Reset slider position
-                const resetIndex = leverageValues.findIndex(v => v === 1.1);
-                if (resetIndex !== -1 && flatListRef.current) {
-                    const resetOffset = resetIndex * ITEM_WIDTH;
-                    scrollX.value = resetOffset;
-                    setTimeout(() => {
-                        flatListRef.current?.scrollToOffset({ offset: resetOffset, animated: true });
-                    }, 100);
+                // Clear any pending updates
+                if (leverageUpdateTimeoutRef.current) {
+                    clearTimeout(leverageUpdateTimeoutRef.current);
                 }
+
+                setLeverage(1.0);
+                setRealtimeLeverage(1.0);
+                previousLeverage.current = 1.0;
+                scrollToLeverageValue(1.0, true);
             }
         }
-    }, [maxLeverage, leverageValues, scrollX]);
+    }, [maxLeverage, leverageValues, scrollToLeverageValue]);
 
     // Fast min order size fetching from cache
     useEffect(() => {
         if (!visible || !walletAddress || marketIndex === undefined) {
-            console.log(`🔍 MinOrderSize: Clearing values - missing dependencies`);
             setMinOrderSize(null);
             setMinOrderSizeUsd(null);
             return;
@@ -366,7 +407,6 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                     const oracleData = driftService.getDriftClient().getOracleDataForPerpMarket(marketIndex);
                     if (oracleData?.price) {
                         oraclePrice = oracleData.price.toNumber() / 1e6; // Convert from price precision
-                        console.log('📊 Using fresh oracle price:', oraclePrice);
                     }
                 } catch (error) {
                     console.warn('⚠️ Could not get fresh oracle price, using currentPrice');
@@ -375,7 +415,9 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
 
             // Fallback to prop or default
             if (!oraclePrice || oraclePrice <= 0) {
-                oraclePrice = currentPrice || 154.54;
+                oraclePrice = currentPrice !== null && currentPrice !== undefined
+                    ? currentPrice
+                    : selectedMarket?.last_price ? parseFloat(selectedMarket.last_price) : 154.54;
                 console.log('📊 Using fallback oracle price:', oraclePrice);
             }
 
@@ -405,7 +447,6 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
             if (calculatedLiquidationPrice && calculatedLiquidationPrice > 0 && isFinite(calculatedLiquidationPrice)) {
                 setLiquidationPrice(calculatedLiquidationPrice);
                 setLiquidationDisplayText(`$${calculatedLiquidationPrice.toFixed(2)}`);
-                console.log('✅ Custom liquidation price calculated successfully:', calculatedLiquidationPrice);
             } else {
                 // Fallback calculation if custom formula fails
                 const fallbackPrice = isLong
@@ -422,85 +463,78 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
     }, [visible, marketIndex, leverage, orderAmount, isLong, currentPrice, totalAccountBalance, freeCollateral, driftService]);
 
     useEffect(() => {
-        const initialIndex = leverageValues.findIndex(v => v === 1.1);
-        if (initialIndex !== -1 && flatListRef.current) {
-            const initialOffset = initialIndex * ITEM_WIDTH;
-            scrollX.value = initialOffset;
-            // Use a longer timeout to ensure FlatList is fully mounted
-            setTimeout(() => {
-                flatListRef.current?.scrollToOffset({ offset: initialOffset, animated: false });
-            }, 100);
+        if (leverageValues.length > 0) {
+            scrollToLeverageValue(1.0, false);
         }
-    }, [leverageValues, scrollX]);
+    }, [leverageValues, scrollToLeverageValue]);
 
     // Button animations now handled by UnifiedButton component
 
-    // Reset leverage to 1.1 when drawer opens
+    // Reset leverage to 1.0 when drawer opens
     useEffect(() => {
         if (visible) {
-            console.log('📊 LeverageDrawer: Resetting leverage to 1.1x on drawer open');
-            setLeverage(1.1);
-            previousLeverage.current = 1.1; // Reset previous leverage tracking
-            const resetIndex = leverageValues.findIndex(v => v === 1.1);
-            if (resetIndex !== -1 && flatListRef.current) {
-                const resetOffset = resetIndex * ITEM_WIDTH;
-                scrollX.value = resetOffset;
-                // Reset the slider position to leverage 1.1
-                setTimeout(() => {
-                    flatListRef.current?.scrollToOffset({ offset: resetOffset, animated: false });
-                }, 100);
-            }
-        }
-    }, [visible, leverageValues, scrollX]);
+            console.log('📊 LeverageDrawer: Resetting leverage to 1.0x on drawer open');
 
-    const handleScroll = (event: any) => {
+            // Clear any pending updates
+            if (leverageUpdateTimeoutRef.current) {
+                clearTimeout(leverageUpdateTimeoutRef.current);
+            }
+
+            setLeverage(1.0);
+            setRealtimeLeverage(1.0);
+            previousLeverage.current = 1.0;
+            lastHapticLeverage.current = 1.0; // Reset haptic tracking
+            previousScrollPosition.current = 0; // Reset scroll position tracking
+            scrollToLeverageValue(1.0, false);
+        }
+    }, [visible, scrollToLeverageValue]);
+
+    // Consolidated scroll handler with debounced updates
+    const handleScroll = useCallback((event: any) => {
         const offsetX = event.nativeEvent.contentOffset.x;
         scrollX.value = offsetX;
 
-        // Calculate which leverage value is in the center
+        // Update real-time leverage display immediately
         const centerIndex = Math.round(offsetX / ITEM_WIDTH);
-        // Ensure index is within bounds of leverageValues array
         const clampedIndex = Math.min(leverageValues.length - 1, Math.max(0, centerIndex));
-        const centerLeverage = leverageValues[clampedIndex];
-
-        if (centerLeverage && centerLeverage !== leverage) {
-            // Additional constraint to ensure leverage doesn't exceed maxLeverage
-            const constrainedLeverage = Math.min(centerLeverage, maxLeverage);
-            setLeverage(constrainedLeverage);
-
-            // Trigger subtle haptic feedback when leverage changes
-            if (constrainedLeverage !== previousLeverage.current) {
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                previousLeverage.current = constrainedLeverage;
-            }
+        const newRealtimeLeverage = leverageValues[clampedIndex];
+        if (newRealtimeLeverage) {
+            setRealtimeLeverage(Math.min(newRealtimeLeverage, maxLeverage));
         }
-    };
 
-    const handleMomentumScrollEnd = (event: any) => {
+        updateLeverageFromScroll(offsetX);
+    }, [scrollX, updateLeverageFromScroll, leverageValues, maxLeverage]);
+
+    // Enhanced momentum scroll end with perfect snapping
+    const handleMomentumScrollEnd = useCallback((event: any) => {
         const offsetX = event.nativeEvent.contentOffset.x;
-        const newIndex = Math.round(offsetX / ITEM_WIDTH);
-        // Ensure index is within bounds of leverageValues array
-        const clampedIndex = Math.min(leverageValues.length - 1, Math.max(0, newIndex));
-        const newLeverage = leverageValues[clampedIndex];
+        const centerIndex = Math.round(offsetX / ITEM_WIDTH);
+        const clampedIndex = Math.min(leverageValues.length - 1, Math.max(0, centerIndex));
 
-        if (newLeverage) {
-            // Additional constraint to ensure leverage doesn't exceed maxLeverage
-            const constrainedLeverage = Math.min(newLeverage, maxLeverage);
-            setLeverage(constrainedLeverage);
+        // Force snap to exact position for perfect alignment
+        const exactOffset = clampedIndex * ITEM_WIDTH;
+        scrollX.value = exactOffset;
 
-            // Trigger subtle haptic feedback when leverage changes on momentum end
-            if (constrainedLeverage !== previousLeverage.current) {
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                previousLeverage.current = constrainedLeverage;
-            }
-        }
-
-        // Ensure we snap to the correct position within bounds
+        // Ensure perfect snapping to center position
         if (flatListRef.current) {
-            const correctOffset = clampedIndex * ITEM_WIDTH;
-            flatListRef.current.scrollToOffset({ offset: correctOffset, animated: true });
+            flatListRef.current.scrollToOffset({
+                offset: exactOffset,
+                animated: true
+            });
         }
-    };
+
+        // Update leverage based on snapped position
+        updateLeverageFromScroll(exactOffset);
+    }, [leverageValues, scrollX, updateLeverageFromScroll]);
+
+    // Cleanup function to prevent memory leaks
+    useEffect(() => {
+        return () => {
+            if (leverageUpdateTimeoutRef.current) {
+                clearTimeout(leverageUpdateTimeoutRef.current);
+            }
+        };
+    }, []);
 
 
 
@@ -534,7 +568,9 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
     };
 
     // Calculate order details
-    const price = currentPrice || 154.54; // Use current price from chart or recent fallback
+    const price = currentPrice !== null && currentPrice !== undefined
+        ? currentPrice
+        : selectedMarket?.last_price ? parseFloat(selectedMarket.last_price) : 154.54;
 
     // Position size is the total notional value (available balance * leverage)
     const positionSize = orderAmount * leverage;
@@ -550,7 +586,9 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
         }
 
         // Simple fallback: current price +/- 2% based on position direction
-        const price = currentPrice || 154.54;
+        const price = currentPrice !== null && currentPrice !== undefined
+            ? currentPrice
+            : selectedMarket?.last_price ? parseFloat(selectedMarket.last_price) : 154.54;
         const fallbackPrice = isLong ? price * 0.98 : price * 1.02;
         return fallbackPrice.toFixed(2);
     };
@@ -682,7 +720,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
             <View style={{ alignItems: 'center', marginBottom: 24 }}>
                 <Text style={[styles.leverageTitle, { marginBottom: 8 }]}>Position Size</Text>
                 <Text style={[styles.leverageValue, { fontSize: 48, fontWeight: 'bold', color: '#FFFFFF', marginBottom: 8 }]}>
-                    ${positionSize.toFixed(0)}
+                    ${positionSize.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </Text>
                 <View style={{
                     backgroundColor: COLORS.brandBlueBg,
@@ -693,7 +731,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                     borderColor: COLORS.brandBlueBg
                 }}>
                     <Text style={{ color: COLORS.brandBlue, fontSize: 14, fontWeight: '500' }}>
-                        ${freeCollateral.toFixed(2)} at {leverage === 1.1 ? '1.1' : leverage}x leverage
+                        ${freeCollateral.toFixed(2)} at {leverage === 1.0 ? '1.0' : Math.round(leverage)}x leverage
                     </Text>
                 </View>
             </View>
@@ -720,8 +758,8 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                             paddingHorizontal: (RULER_WIDTH / 2) - ITEM_WIDTH,
                         }}
                         removeClippedSubviews={false}
-                        maxToRenderPerBatch={50}
-                        windowSize={10}
+                        maxToRenderPerBatch={30}
+                        windowSize={7}
                         bounces={false}
                         snapToInterval={ITEM_WIDTH}
                         snapToAlignment="center"
@@ -732,9 +770,10 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                             index,
                         })}
                         overScrollMode="never"
-                        // Additional props to prevent scrolling beyond content
                         showsVerticalScrollIndicator={false}
                         keyboardShouldPersistTaps="handled"
+                        initialNumToRender={15}
+                        maintainVisibleContentPosition={null}
                     />
                     {/* Fixed center indicator line */}
                     <View
@@ -770,7 +809,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                                 fontWeight: 'bold'
                             }
                         ]}>
-                            {leverage === 1.1 ? '1.1x' : `${leverage}x`}
+                            {realtimeLeverage === 1.0 ? '1.0x' : `${Math.round(realtimeLeverage)}x`}
                         </Text>
                     </View>
                 </View>
@@ -779,7 +818,6 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
     };
 
     const handlePlaceOrder = async () => {
-        console.log('🟢 LeverageDrawer: Starting order placement with leverage:', leverage);
         console.log('🟢 LeverageDrawer: isProcessingOrder at start:', isProcessingOrder);
 
         // Safety check: Prevent orders below minimum size
@@ -806,10 +844,8 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
         }
 
         try {
-            console.log('🟢 LeverageDrawer: Calling onPlaceOrder...');
             const result = await onPlaceOrder(leverage, liquidationPrice ?? null);
             console.log('🟢 LeverageDrawer: Order placement result:', result);
-            console.log('🟢 LeverageDrawer: isProcessingOrder after result:', isProcessingOrder);
 
             if (result.success) {
                 console.log('🟢 LeverageDrawer: Order successful, closing drawer first then showing toast');
@@ -830,8 +866,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
 
                     // Create the desired message format: "SOL-Perp Long Order Placed" or "SOL-Perp Short Order Placed"
                     const orderMessage = `${selectedMarketSymbol}-Perp ${isLong ? 'Long' : 'Short'} Order Placed`;
-                    const tokenImageUri = getTokenImageUrl(selectedMarketSymbol);
-                    showToast(orderMessage, false, true, tokenImageUri);
+                    showToast(orderMessage, false, true, selectedMarketSymbol);
                 }, 300); // 300ms delay to ensure drawer closing animation completes
 
                 // ✅ Navigation is now handled by parent PerpsScreen via scrollToPositionsWithFeedback
@@ -878,8 +913,8 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                     <Text style={[styles.summaryLabel, { marginBottom: 8, fontSize: 14 }]}>
                         {selectedMarketSymbol} Price
                     </Text>
-                    <Text style={[styles.summaryValue, { fontSize: 18, fontWeight: 'bold' }]}>
-                        ${price.toFixed(2)} USD
+                    <Text style={[styles.summaryValue, { fontSize: 17, fontWeight: 'bold' }]}>
+                        ${price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD
                     </Text>
                 </View>
                 <View style={{
@@ -893,8 +928,8 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                     <Text style={[styles.summaryLabel, { marginBottom: 8, fontSize: 14 }]}>
                         Liquidation Price
                     </Text>
-                    <Text style={[styles.summaryValue, { fontSize: 18, fontWeight: 'bold' }]}>
-                        ${displayLiquidationPrice} USD
+                    <Text style={[styles.summaryValue, { fontSize: 17, fontWeight: 'bold' }]}>
+                        ${parseFloat(displayLiquidationPrice).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD
                     </Text>
                 </View>
             </View>
@@ -909,7 +944,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                         </Text>
                     </View>
                     <Text style={[styles.summaryValue, { fontSize: 16, color: 'rgba(255, 255, 255, 0.6)' }]}>
-                        0.1% (${(positionSize * 0.001).toFixed(2)})
+                        0.035% (${(positionSize * 0.00035).toFixed(5)})
                     </Text>
                 </View>
                 {minOrderSize !== null && (
@@ -949,6 +984,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                     loading={isProcessingOrder}
                     text={`Slide to ${isLong ? 'Long' : 'Short'}`}
                     completedText={`Placing ${isLong ? 'Long' : 'Short'} Order...`}
+                    rollingStatuses={['Finalising Order', 'Opening Positions', 'Filling up your position']}
                 />
             </View>
 

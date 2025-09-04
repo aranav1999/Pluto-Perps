@@ -24,13 +24,13 @@ import TokenImage from '@/shared/components/TokenImage';
 import Icons from '@/assets/svgs';
 import COLORS from '@/assets/colors';
 import styles from './styles';
+import { getMarketImageUrl, hasMarketImage } from '@/shared/config/marketImages';
 
 interface MarketSelectModalProps {
   visible: boolean;
   onClose: () => void;
   markets: DriftMarket[];
   isLoadingMarkets: boolean;
-  tokenAddresses: Record<string, string>;
   onSelectMarket: (market: DriftMarket) => void;
 }
 
@@ -44,7 +44,7 @@ const formatUsd = (value: number | string) => {
   if (isNaN(num)) return '$0';
   return `$${num.toLocaleString('en-US', {
     minimumFractionDigits: 0,
-    maximumFractionDigits: 2,
+    maximumFractionDigits: 4,
   })}`;
 };
 
@@ -53,7 +53,7 @@ const formatPrice = (value: number | string) => {
   if (isNaN(num)) return '$0';
   return `$${num.toLocaleString('en-US', {
     minimumFractionDigits: 0,
-    maximumFractionDigits: 2,
+    maximumFractionDigits: 4,
   })}`;
 };
 
@@ -62,7 +62,6 @@ const MarketSelectModal: React.FC<MarketSelectModalProps> = ({
   onClose,
   markets,
   isLoadingMarkets,
-  tokenAddresses,
   onSelectMarket,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
@@ -178,7 +177,6 @@ const MarketSelectModal: React.FC<MarketSelectModalProps> = ({
 
   // Render market item
   const renderMarketItem = ({ item }: { item: DriftMarket }) => {
-    const tokenAddress = tokenAddresses[item.base_currency] || '';
     const priceChangePercent = parseFloat(item.price_change_percent_24h || '0');
     const isPositive = priceChangePercent >= 0;
     const displaySymbol = item.base_currency.replace(/^(1M|1K|1000)/, '');
@@ -203,7 +201,6 @@ const MarketSelectModal: React.FC<MarketSelectModalProps> = ({
             <TokenImage
               symbol={displaySymbol}
               size={32}
-              tokenAddress={tokenAddress}
             />
           </View>
           <View style={styles.itemInfo}>

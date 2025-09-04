@@ -337,9 +337,40 @@ const authSlice = createSlice({
         username: state.username,
         isLoggedIn: state.isLoggedIn
       });
+      
+      // ✅ PHASE 5: Force portfolio refresh on login to ensure immediate Holdings visibility
+      try {
+        if (action.payload.address) {
+          console.log('[AuthReducer] ✅ Triggering immediate portfolio refresh on login for:', action.payload.address.substring(0, 8) + '...');
+          const { store } = require('@/shared/state/store');
+          const { fetchAllPortfolioData } = require('@/shared/state/portfolio/reducer');
+          
+          // ✅ CRITICAL: Immediate dispatch for instant Holdings visibility
+          const portfolioAction = store.dispatch(fetchAllPortfolioData(action.payload.address));
+          console.log('[AuthReducer] ✅ Portfolio refresh dispatched immediately - action:', portfolioAction.type);
+          
+          // ✅ Also trigger data prefetch service to ensure comprehensive data loading
+          setTimeout(() => {
+            try {
+              const { dataPrefetchService } = require('@/shared/services/dataPrefetchService');
+              dataPrefetchService.startPrefetch(action.payload.address);
+              console.log('[AuthReducer] ✅ Data prefetch service started as backup');
+            } catch (prefetchError) {
+              console.warn('[AuthReducer] Data prefetch service failed:', prefetchError);
+            }
+          }, 50); // Minimal delay to prevent overwhelming network
+        }
+      } catch (error) {
+        console.warn('[AuthReducer] Error triggering portfolio refresh on login:', error);
+      }
     },
     logoutSuccess(state) {
-      console.log('[AuthReducer] logoutSuccess: Resetting state.');
+      console.log('[AuthReducer] logoutSuccess: Resetting auth state only.');
+      
+      // Store previous address for logging
+      const previousAddress = state.address;
+      
+      // ✅ FIX: Only reset auth state in reducer - no side effects
       state.provider = null;
       state.address = null;
       state.isLoggedIn = false;
@@ -348,43 +379,8 @@ const authSlice = createSlice({
       state.description = null;
       state.attachmentData = {};
       
-      // ✅ ULTRA-FAST: Clear Privy provider cache on logout
-      if (clearPrivyCacheCallback) {
-        setTimeout(() => {
-          try {
-            clearPrivyCacheCallback!();
-            console.log('[AuthReducer] ⚡ Privy provider cache cleared on logout');
-          } catch (error) {
-            console.error('[AuthReducer] Error clearing Privy provider cache:', error);
-          }
-        }, 50); // Clear immediately for next login
-      }
-      
-      // ✅ Clear early drift initializer on logout
-      if (clearEarlyDriftCallback) {
-        setTimeout(() => {
-          try {
-            clearEarlyDriftCallback!();
-            console.log('[AuthReducer] Early drift initializer cleared on logout');
-          } catch (error) {
-            console.error('[AuthReducer] Error clearing early drift initializer:', error);
-          }
-        }, 100); // Small delay to ensure this runs after state update
-      }
-
-      // ✅ Clear drift balance cache on logout
-      if (clearDriftCacheCallback) {
-        setTimeout(async () => {
-          try {
-            await clearDriftCacheCallback!();
-            console.log('[AuthReducer] Drift balance cache cleared on logout');
-          } catch (error) {
-            console.error('[AuthReducer] Error clearing drift balance cache:', error);
-          }
-        }, 100);
-      }
-      
-      console.log('[AuthReducer] State after logoutSuccess:', JSON.stringify(state));
+      console.log('[AuthReducer] Auth state reset completed for user:', previousAddress?.substring(0, 8) + '...');
+      console.log('[AuthReducer] Cleanup will be handled by useAuth hook to avoid Redux violations');
     },
     updateProfilePic(state, action: PayloadAction<string>) {
       state.profilePicUrl = action.payload;

@@ -300,6 +300,12 @@ const driftServiceSlice = createSlice({
       state.status = action.payload ? 'ready' : 'idle';
     },
     
+    // ✅ FIX: Set current wallet for auto-recovery
+    setCurrentWallet: (state, action: PayloadAction<string>) => {
+      state.currentWallet = action.payload;
+      console.log('[DriftService] Set currentWallet for auto-recovery:', action.payload.substring(0, 8) + '...');
+    },
+    
     // ✅ NEW: Account deletion loading management
     startAccountDeletion: (state, action: PayloadAction<{ subAccountId: number }>) => {
       state.isDeletingAccount = true;
@@ -338,6 +344,38 @@ const driftServiceSlice = createSlice({
         isReady: state.isReady,
         txSignature
       });
+    },
+    
+    // ✅ NEW: Set service status for auto-recovery
+    setServiceStatus: (state, action: PayloadAction<DriftServiceStatus>) => {
+      state.status = action.payload;
+      
+      // Update related flags based on status
+      switch (action.payload) {
+        case 'reconnecting':
+          state.isInitializing = true;
+          state.isReady = false;
+          state.error = null; // Clear errors during reconnection
+          break;
+        case 'ready':
+          state.isInitializing = false;
+          state.isReady = true;
+          state.error = null;
+          state.errorCount = 0;
+          break;
+        case 'error':
+          state.isInitializing = false;
+          state.isReady = false;
+          break;
+        case 'initializing':
+          state.isInitializing = true;
+          state.isReady = false;
+          break;
+        case 'idle':
+          state.isInitializing = false;
+          state.isReady = false;
+          break;
+      }
     },
   },
   extraReducers: (builder) => {
@@ -480,9 +518,11 @@ export const {
   clearDriftServiceError,
   resetCircuitBreaker,
   forceSetReady,
+  setCurrentWallet,
   startAccountDeletion,
   endAccountDeletion,
-  handleAccountDeletion
+  handleAccountDeletion,
+  setServiceStatus
 } = driftServiceSlice.actions;
 
 // Async thunks are already exported with 'export const' declarations above

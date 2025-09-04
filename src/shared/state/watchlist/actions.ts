@@ -235,6 +235,17 @@ export const refreshWatchlistTokenData = createAsyncThunk<
       const tokenData = await fetchWatchlistTokenData(addresses);
       dispatch(setTokenData(tokenData));
       
+      // Re-subscribe to WebSocket for live updates after manual refresh
+      try {
+        const unifiedWebSocketManager = require('../../services/unifiedWebSocketManager').unifiedWebSocketManager;
+        if (addresses.length > 0 && unifiedWebSocketManager && typeof unifiedWebSocketManager.subscribe === 'function') {
+          console.log('🔄 Re-subscribing to WebSocket for live watchlist updates');
+          unifiedWebSocketManager.subscribe('tokens', { addresses });
+        }
+      } catch (error) {
+        console.warn('⚠️ Failed to re-subscribe to WebSocket after refresh:', error);
+      }
+      
       return tokenData;
     } catch (error: any) {
       const errorMessage = error.message || 'Failed to refresh watchlist token data';

@@ -17,6 +17,8 @@ import { usePortfolioTokenSearch } from '@/modules/data-module/hooks/usePortfoli
 import { Shimmer, formatDisplayNumber } from './SwapComponents';
 import { BaseDrawer } from '@/shared/components/drawers';
 import { styles } from './SelectTokenModalStyles';
+import { useAppSelector } from '@/shared/hooks/useReduxHooks';
+import { selectPortfolioTokens, selectBirdeyeLoading } from '@/shared/state/portfolio/selectors';
 
 
 
@@ -174,7 +176,7 @@ const TokenItem = memo(({
               isDisabled && { color: COLORS.errorRed + '60' }
             ]} numberOfLines={1} ellipsizeMode="tail">
               ${tokenPrice}{'   '}
-              {priceChange && (
+              {/* {priceChange && (
                 <Text style={[
                   styles.tokenChange,
                   {
@@ -185,7 +187,7 @@ const TokenItem = memo(({
                 ]}>
                   {priceChange.text}
                 </Text>
-              )}
+              )} */}
             </Text>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               {/* {tokenBalance && (
@@ -230,8 +232,6 @@ interface SelectPortfolioTokenModalProps {
   onClose: () => void;
   /** Callback fired when a token is selected */
   onTokenSelected: (token: TokenInfo) => void;
-  /** Portfolio tokens to search within */
-  portfolioTokens: BirdeyeToken[];
   /** Token that should be disabled (already selected in other field) */
   disabledToken?: TokenInfo | null;
 }
@@ -240,9 +240,11 @@ const SelectPortfolioTokenModal = memo(({
   visible,
   onClose,
   onTokenSelected,
-  portfolioTokens = [],
   disabledToken
 }: SelectPortfolioTokenModalProps) => {
+  // Get portfolio tokens directly from Redux state using selectors
+  const portfolioTokens = useAppSelector(selectPortfolioTokens);
+  const portfolioLoading = useAppSelector(selectBirdeyeLoading);
   // Use the portfolio-based token search hook
   const {
     tokens,

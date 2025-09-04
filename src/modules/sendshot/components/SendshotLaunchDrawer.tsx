@@ -40,7 +40,7 @@ const SendshotLaunchDrawer: React.FC<Props> = ({ visible, onClose }) => {
 const styles = StyleSheet.create({
     poweredBy: { color: COLORS.textHint, fontSize: 12 },
     poweredByBrand: {
-        color: COLORS.brandPrimary,
+        color: COLORS.white,
         fontWeight: '600',
     },
 });

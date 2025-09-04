@@ -5,6 +5,9 @@ import { Transaction, VersionedTransaction } from '@solana/web3.js';
 import { EventEmitter } from 'events';
 import BN from 'bn.js';
 import { lamportsToUsdc, usdcToLamports, adjustWithdrawalAmount } from '@/shared/utils/precisionMath';
+import { driftTransactionService, CreateDriftTransactionData } from '@/shared/services/driftTransactionService';
+import { store } from '@/shared/state/store';
+import { refreshAllBalancesAfterPerpOperation } from '@/shared/state/portfolio/reducer';
 
 // WithdrawFlowManager Types
 export type WithdrawFlowState = 
@@ -246,29 +249,24 @@ export class WithdrawFlowManager extends EventEmitter {
       // Log timing summary
       this.logTimingSummary();
       
-      // ✅ NEW: Wait for confirmation and refresh balances directly (same approach as deposit flow)
-      console.log('⏳ WithdrawFlowManager: Waiting for transaction confirmation...');
+      // ✅ FIXED: Return success immediately after transaction, do balance refresh in background
+      console.log('✅ WithdrawFlowManager: Transaction successful, returning success immediately');
       await this.transition('confirming', { progress: 90 });
       
-      try {
-        await this.waitForConfirmation(this.context.withdrawSignature!);
-        console.log('✅ WithdrawFlowManager: Transaction confirmed, refreshing balances...');
-        
-        // Refresh balances after confirmation
-        await this.refreshBalancesAfterConfirmation();
-        
-      } catch (confirmationError) {
-        console.warn('⚠️ WithdrawFlowManager: Confirmation timeout, but proceeding (transaction may still be valid):', confirmationError);
-        // Still continue - confirmation timeout doesn't mean failure
-      }
-      
-      await this.transition('completed', { progress: 100 });
-      
-      return {
+      // ✅ CRITICAL: Return success immediately so modal closes fast
+      const successResult = {
         success: true,
         withdrawSignature: this.context.withdrawSignature,
         finalAmount: this.context.usdcWithdrawnAmount,  // Always USDC amount
       };
+      
+      // ✅ Start confirmation and balance refresh in background (don't await)
+      this.handleConfirmationAndRefreshInBackground(this.context.withdrawSignature!);
+      
+      // ✅ NEW: Store transaction data in database (don't await - fire and forget)
+      this.storeTransactionInBackground(this.context.withdrawSignature!);
+      
+      return successResult;
       
     } catch (error) {
       const totalEndTime = performance.now();
@@ -283,6 +281,93 @@ export class WithdrawFlowManager extends EventEmitter {
     }
   }
   
+  /**
+   * Handle confirmation and balance refresh in background (non-blocking)
+   */
+  private async handleConfirmationAndRefreshInBackground(signature: string): Promise<void> {
+    try {
+      console.log('⏳ WithdrawFlowManager: Starting background confirmation and refresh...');
+      
+      // Wait for confirmation (but don't block modal closing)
+      await this.waitForConfirmation(signature);
+      console.log('✅ WithdrawFlowManager: Transaction confirmed successfully');
+      
+      // Refresh balances after confirmation
+      await this.refreshBalancesAfterConfirmation();
+      console.log('✅ WithdrawFlowManager: Balance refresh completed in background');
+      
+      // Mark as fully completed
+      await this.transition('completed', { progress: 100 });
+      
+    } catch (confirmationError) {
+      console.warn('⚠️ WithdrawFlowManager: Background confirmation/refresh failed (but transaction was successful):', confirmationError);
+      // Still mark as completed since the transaction succeeded
+      await this.transition('completed', { progress: 100 });
+    }
+  }
+
+  /**
+   * Store successful withdraw transaction in database (background operation)
+   */
+  private async storeTransactionInBackground(signature: string): Promise<void> {
+    try {
+      console.log('📊 WithdrawFlowManager: Storing transaction data in background...');
+      
+      // Get drift account address from Redux state
+      const driftAccountAddress = this.getDriftAccountAddress();
+      if (!driftAccountAddress) {
+        console.warn('⚠️ WithdrawFlowManager: No drift account address available, skipping transaction storage');
+        return;
+      }
+
+      // Prepare transaction data
+      const transactionData: CreateDriftTransactionData = {
+        walletAddress: this.context.walletAddress!,
+        driftAccountAddress: driftAccountAddress,
+        transactionType: 'withdraw',
+        amountUsdc: this.context.usdcWithdrawnAmount || (this.context.amountLamports ? parseFloat(lamportsToUsdc(this.context.amountLamports)) : this.context.amount!),
+        transactionSignature: signature,
+        sourceTokenSymbol: 'USDC', // Withdrawals are always USDC
+        sourceAmount: this.context.usdcWithdrawnAmount || (this.context.amountLamports ? parseFloat(lamportsToUsdc(this.context.amountLamports)) : this.context.amount!)
+      };
+
+      // Store transaction (non-blocking)
+      const result = await driftTransactionService.storeTransaction(transactionData);
+      
+      if (result.success) {
+        console.log('✅ WithdrawFlowManager: Transaction data stored successfully');
+      } else {
+        console.warn('⚠️ WithdrawFlowManager: Failed to store transaction data (non-critical):', result.error);
+      }
+      
+    } catch (error) {
+      console.warn('⚠️ WithdrawFlowManager: Error storing transaction data (non-critical):', error);
+      // Don't throw - this is a background operation and shouldn't affect the main flow
+    }
+  }
+  
+  /**
+   * Get drift account address from DriftService
+   */
+  private getDriftAccountAddress(): string | null {
+    try {
+      // Get drift account address from the DriftService
+      if (this.services.driftService) {
+        const user = this.services.driftService.getUser();
+        if (user && user.userAccountPublicKey) {
+          return user.userAccountPublicKey.toBase58();
+        }
+      }
+
+      console.warn('⚠️ WithdrawFlowManager: Could not get drift account address from DriftService');
+      return null;
+      
+    } catch (error) {
+      console.error('❌ WithdrawFlowManager: Failed to get drift account address:', error);
+      return null;
+    }
+  }
+
   /**
    * Abort the current operation
    */
@@ -468,13 +553,7 @@ export class WithdrawFlowManager extends EventEmitter {
   
 
   
-  /**
-   * Wait for transaction confirmation
-   */
-  private async waitForConfirmation(signature: string): Promise<void> {
-    // Simple confirmation check - in a real implementation you might want more sophisticated confirmation
-    await new Promise(resolve => setTimeout(resolve, 2000));
-  }
+  // Note: waitForConfirmation is implemented below with full transaction confirmation logic
   
   /**
    * Execute operation with timeout
@@ -656,10 +735,6 @@ export class WithdrawFlowManager extends EventEmitter {
       
       // Add a small delay to ensure blockchain state is fully updated
       await new Promise(resolve => setTimeout(resolve, 1000));
-      
-      // Import the Redux store and dispatch directly
-      const { store } = await import('@/shared/state/store');
-      const { refreshAllBalancesAfterPerpOperation } = await import('@/shared/state/portfolio/reducer');
       
       // ✅ ENHANCED: Use comprehensive refresh to update both spot and perp balances
       await store.dispatch(refreshAllBalancesAfterPerpOperation(this.context.walletAddress!));

@@ -204,83 +204,62 @@ const AnimatedDigit: React.FC<AnimatedDigitProps> = ({ digit, index, style }) =>
 };
 
 const AnimatedPrice: React.FC<AnimatedPriceProps> = ({ value, style }) => {
-  // Format the price with subscript notation for leading zeros
-  const formatPrice = (price: number): string => {
+  // Use the same formatting function as the header
+  const formatPriceWithSubscript = (price: number): string => {
     if (isNaN(price) || price === null || price === undefined) {
       return '0.00';
     }
-
-    // For values >= 1, use standard formatting
-    if (price >= 1) {
-      return new Intl.NumberFormat('en-US', {
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 4,
-      }).format(price);
+    
+    if (price >= 0.01) {
+        return price.toLocaleString('en-US', { 
+            minimumFractionDigits: 2, 
+            maximumFractionDigits: price > 1 ? 2 : 4
+        });
     }
-
-    // For values < 1, check for leading zeros after decimal
-    const priceStr = price.toString();
-    const decimalIndex = priceStr.indexOf('.');
-
-    if (decimalIndex === -1) {
-      return priceStr;
+    
+    if (price > 0 && price < 0.01) {
+        const str = price.toString();
+        const match = str.match(/^0\.0*(\d+)/);
+        if (match) {
+            const decimalPart = str.split('.')[1];
+            if (!decimalPart) return price.toFixed(6);
+            const leadingZeros = decimalPart.match(/^0*/)?.[0]?.length || 0;
+            const significantDigits = match[1];
+            
+            const subscriptMap: { [key: string]: string } = {
+                '0': '₀', '1': '₁', '2': '₂', '3': '₃', '4': '₄',
+                '5': '₅', '6': '₆', '7': '₇', '8': '₈', '9': '₉'
+            };
+            
+            if (leadingZeros > 2) {
+                const subscriptZeros = leadingZeros.toString().split('').map(d => subscriptMap[d]).join('');
+                const displayDigits = significantDigits.substring(0, 4); // Show up to 4 significant digits
+                return `0.0${subscriptZeros}${displayDigits}`;
+            }
+        }
     }
-
-    const afterDecimal = priceStr.substring(decimalIndex + 1);
-    let leadingZeros = 0;
-
-    // Count leading zeros after decimal point
-    for (let i = 0; i < afterDecimal.length; i++) {
-      if (afterDecimal[i] === '0') {
-        leadingZeros++;
-      } else {
-        break;
-      }
-    }
-
-    // If there are 3 or more leading zeros, use subscript notation
-    if (leadingZeros >= 3) {
-      const significantDigits = afterDecimal.substring(leadingZeros);
-      // Take first 4-6 significant digits depending on the value
-      const displayDigits = significantDigits.substring(0, leadingZeros >= 5 ? 4 : 5);
-      return `0.0${leadingZeros}${displayDigits}`;
-    } else {
-      // Use standard formatting for values with fewer leading zeros
-      if (price < 0.01) {
-        return new Intl.NumberFormat('en-US', {
-          minimumFractionDigits: 6,
-          maximumFractionDigits: 6,
-        }).format(price);
-      } else {
-        return new Intl.NumberFormat('en-US', {
-          minimumFractionDigits: 4,
-          maximumFractionDigits: 4,
-        }).format(price);
-      }
-    }
+    
+    return price.toFixed(6);
   };
 
-  const formattedPrice = formatPrice(value);
+  const formattedPrice = formatPriceWithSubscript(value);
   const priceChars = formattedPrice.split('');
 
-  // Determine which character index should be subscript
-  const getSubscriptIndex = (): number => {
-    // Check if the format is "0.0{number}{digits}"
-    if (priceChars.length >= 4 &&
-      priceChars[0] === '0' &&
-      priceChars[1] === '.' &&
-      priceChars[2] === '0' &&
-      /\d/.test(priceChars[3])) {
-      // The digit at index 3 should be subscript if it's >= 3 (indicating leading zeros count)
-      const digit = parseInt(priceChars[3]);
-      if (digit >= 3) {
-        return 3;
+  // Find indices of Unicode subscript characters
+  const getSubscriptIndices = (): number[] => {
+    const subscriptChars = ['₀', '₁', '₂', '₃', '₄', '₅', '₆', '₇', '₈', '₉'];
+    const indices: number[] = [];
+    
+    priceChars.forEach((char, index) => {
+      if (subscriptChars.includes(char)) {
+        indices.push(index);
       }
-    }
-    return -1;
+    });
+    
+    return indices;
   };
 
-  const subscriptIndex = getSubscriptIndex();
+  const subscriptIndices = getSubscriptIndices();
 
   return (
     <View style={{ flexDirection: 'row', alignItems: 'flex-start', height: 50 }}>
@@ -288,11 +267,11 @@ const AnimatedPrice: React.FC<AnimatedPriceProps> = ({ value, style }) => {
         <Text style={style}>$</Text>
       </View>
       {priceChars.map((char, index) => {
-        // Check if this is the subscript digit
-        if (index === subscriptIndex) {
+        // Check if this is a subscript character
+        if (subscriptIndices.includes(index)) {
           return (
             <View key={`subscript-${index}`} style={{ height: 50, justifyContent: 'center', paddingVertical: 6 }}>
-              <Text style={[style, { fontSize: style?.fontSize ? style.fontSize * 0.6 : 14, alignSelf: 'flex-end', marginBottom: -12 }]}>{char}</Text>
+              <Text style={[style, { fontSize: style?.fontSize ? style.fontSize * 0.75 : 18, alignSelf: 'flex-end', marginBottom: -8 }]}>{char}</Text>
             </View>
           );
         }

@@ -96,8 +96,7 @@ export async function sendSOL({
           console.log('[sendSOL] Extracted signature from error:', signature);
           onStatusUpdate?.(`Transaction sent. Check explorer for status: ${signature.slice(0, 8)}...`);
           // Show success to the user
-          TransactionService.showSuccess(signature, 'transfer');
-          return signature;
+                    return signature;
         }
         
         // Check if error might be just confirmation-related
@@ -106,8 +105,7 @@ export async function sendSOL({
           // Don't show an error, just inform the user
           if (error.signature) {
             onStatusUpdate?.(`Transaction sent. Check explorer for status: ${error.signature.slice(0, 8)}...`);
-            TransactionService.showSuccess(error.signature, 'transfer');
-            return error.signature;
+                        return error.signature;
           } else {
             onStatusUpdate?.('Transaction sent, check block explorer for status');
             return 'unknown';
@@ -144,8 +142,7 @@ export async function sendSOL({
           console.log('[sendSOL] Extracted signature from error:', signature);
           onStatusUpdate?.(`Transaction sent. Check explorer for status: ${signature.slice(0, 8)}...`);
           // Show success to the user
-          TransactionService.showSuccess(signature, 'transfer');
-          return signature;
+                    return signature;
         }
         
         // Check if error might be just confirmation-related
@@ -154,8 +151,7 @@ export async function sendSOL({
           // Instead of throwing, return a signature if we have one
           if (error.signature) {
             onStatusUpdate?.(`Transaction sent. Check explorer for status: ${error.signature.slice(0, 8)}...`);
-            TransactionService.showSuccess(error.signature, 'transfer');
-            return error.signature;
+                        return error.signature;
           }
         }
         
@@ -170,8 +166,7 @@ export async function sendSOL({
     // If we reach here, we have a signature
     console.log('[sendSOL] Transaction successful with signature:', signature);
     onStatusUpdate?.(`Transaction sent: ${signature.slice(0, 8)}...`);
-    TransactionService.showSuccess(signature, 'transfer');
-    return signature;
+        return signature;
   } catch (error: any) {
     console.error('[sendSOL] Unhandled error:', error);
     // Don't send raw error through the status update

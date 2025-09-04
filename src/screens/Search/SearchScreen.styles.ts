@@ -25,7 +25,7 @@ export const styles = StyleSheet.create({
     fontWeight: TYPOGRAPHY.weights.medium,
   },
   listContainer: {
-    paddingBottom: 20,
+    paddingBottom: 80,
   },
   loaderContainer: {
     flex: 1,
@@ -204,7 +204,7 @@ export const styles = StyleSheet.create({
 
   tokenAgeText: {
     fontSize: TYPOGRAPHY.size.xs,
-    color: COLORS.greyMid,
+    color: COLORS.brandBlue,
     fontWeight: TYPOGRAPHY.weights.medium,
   },
   priceColumn: {

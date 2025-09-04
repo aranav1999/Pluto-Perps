@@ -11,9 +11,13 @@ import { styles } from '../HomeScreen.styles';
 import { Shimmer } from '@/shared/components';
 import { useToast } from '@/shared/contexts/ToastContext';
 import { useAppDispatch, useAppSelector } from '@/shared/hooks/useReduxHooks';
-import { selectPositionClosingState } from '@/shared/state/perpsPositions/selectors';
+import {
+  selectPositionClosingState,
+  selectCombinedTPSLForMarket
+} from '@/shared/state/perpsPositions/selectors';
 import { PositionClosingState } from '@/shared/state/perpsPositions/pollingTypes';
 import { markPositionAsClosing, rollbackPositionClose } from '@/shared/state/perpsPositions/reducer';
+import { getMarketImageUrl } from '@/shared/config/marketImages';
 
 interface Position {
   marketIndex: number;
@@ -62,24 +66,13 @@ interface PerpPositionCardProps {
   isAutoRefreshing?: boolean;
   // ✅ NEW: Chart ref for immediate position removal
   chartRef?: any;
+  // ✅ NEW: Card press handler for navigation
+  onCardPress?: (market: string, marketIndex: number) => void;
 }
 
-// Simple token image mapping - no API calls needed
+// ✅ UPDATED: Use dynamic S3 CDN image service instead of hardcoded mappings
 const getTokenImageUrl = (tokenSymbol: string): string => {
-  const tokenImages: Record<string, string> = {
-    'BTC': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/9n4nbM75f5Ui33ZbPYXn59EwSgE8CGsHtAeTH5YFeJ9E/logo.png',
-    'SOL': 'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/So11111111111111111111111111111111111111112/logo.png',
-    'ETH': 'https://drift-public.s3.eu-central-1.amazonaws.com/assets/icons/markets/eth-v1.svg',
-    'SUI': 'https://pbs.twimg.com/profile_images/1928528183466373120/4xpp6RSr_400x400.jpg',
-    'WIF': 'https://dd.dexscreener.com/ds-data/tokens/solana/EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm.png',
-    'TAO': 'https://s2.coinmarketcap.com/static/img/coins/64x64/22974.png',
-    'XRP': 'https://pbs.twimg.com/profile_images/1864533793945640960/7aJUzLpc_400x400.jpg',
-    'BNB': 'https://drift-public.s3.eu-central-1.amazonaws.com/assets/icons/markets/bnb.svg',
-    '1MBONK': 'https://arweave.net/hQiPZOsRZXGXBJd_82PhVdlM_hACsT_q6wqwf5cSY7I',
-    'HYPE': 'https://pbs.twimg.com/profile_images/1646991609416806408/vKLEZxhh_400x400.png'
-  };
-
-  return tokenImages[tokenSymbol] || tokenImages['SOL']; // fallback to SOL
+  return getMarketImageUrl(tokenSymbol);
 };
 
 export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
@@ -100,6 +93,7 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
   onRefreshClosingStatus,
   isAutoRefreshing = false,
   chartRef, // ✅ NEW: Chart ref for immediate position removal
+  onCardPress, // ✅ NEW: Card press handler for navigation
 }) => {
   const navigation = useNavigation();
   const dispatch = useAppDispatch(); // ✅ NEW: Redux dispatch for optimistic updates
@@ -113,6 +107,18 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
         : null;
     } catch (error) {
       console.warn('⚠️ Error accessing position closing state in PerpPositionCard');
+      return null;
+    }
+  });
+
+  // ✅ NEW: Get combined TPSL data (optimistic + real) for immediate updates
+  const combinedTPSLData = useAppSelector((state) => {
+    try {
+      return walletAddress && position?.marketIndex != null
+        ? selectCombinedTPSLForMarket(state, walletAddress, position.marketIndex)
+        : null;
+    } catch (error) {
+      console.warn('⚠️ Error accessing combined TPSL data in PerpPositionCard');
       return null;
     }
   });
@@ -142,7 +148,7 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
     orderStatus === 'confirmed'
   );
 
-  // ✅ ENHANCED: Get appropriate status text including optimistic confirmation states
+  // ✅ ENHANCED: Get appropriate status text including optimistic confirmation states and transaction confirmation
   const getStatusText = (): string => {
     if (isOptimistic) {
       switch (position.orderStatus) {
@@ -158,13 +164,12 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
     // A position is considered "newly opened" if it's not optimistic and doesn't have a positionClosingState
     const isNewlyOpenedPosition = !isOptimistic && !positionClosingState;
 
-    // ✅ FIXED: Only show closing status if this position is actually being closed
-    // AND it's not a newly opened position
+    // ✅ ENHANCED: Better status messages for position closing with Swift API
     if (!isNewlyOpenedPosition && closingStatus) {
       switch (closingStatus) {
-        case 'closing': return 'Closing...';
-        case 'processing': return 'Processing...';
-        case 'finalizing': return 'Finalizing...';
+        case 'closing': return 'Closing via Swift...';
+        case 'processing': return 'Processing Close...';
+        case 'finalizing': return 'Finalizing Close...';
         // case 'updating': return 'Position Closed - Tap to Refresh';
         default: return 'Processing...';
       }
@@ -172,11 +177,16 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
 
     if (positionClosingState) {
       switch (positionClosingState.state) {
-        case PositionClosingState.INITIATING: return 'Closing...';
-        case PositionClosingState.PENDING: return 'Processing...';
-        case PositionClosingState.CONFIRMING: return 'Confirming...';
+        case PositionClosingState.INITIATING: return 'Initiating Close...';
+        case PositionClosingState.PENDING: return 'Processing Close...';
+        case PositionClosingState.CONFIRMING: return 'Finalizing Close...';
         default: return 'Processing...';
       }
+    }
+
+    // Show different status during API call to indicate Swift API processing
+    if (isApiCallInProgress) {
+      return 'Closing Position...';
     }
 
     // ✅ FIXED: For newly opened positions, show "Close Position" instead of "Closing..."
@@ -200,25 +210,6 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
     }
     return <>{children}</>;
   };
-
-  // 🔍 LOG: Position data being rendered in UI
-  console.log(`🔍 PerpPositionCard.render - Position data for UI display:`, {
-    marketIndex: position.marketIndex,
-    market: position.market,
-    direction: position.direction,
-    isOptimistic,
-    orderStatus,
-    isPositionClosing,
-    isOptimisticBeingConfirmed,
-    positionClosingState: positionClosingState?.state,
-    closingStatus,
-    statusText: getStatusText(),
-    buttonState: isOptimistic && orderStatus === 'placing' ? 'shimmer' :
-      isOptimistic && isOptimisticBeingConfirmed ? 'confirming' :
-        isPositionClosing ? 'closing' : 'normal',
-    dataFlow: 'Redux state → UI component'
-  });
-
   // Handler for editing stop loss and take profit
   const handleEditPrices = () => {
     (navigation as any).navigate('StopLossScreen', {
@@ -253,11 +244,11 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
 
     // Generate unique ID for this close operation
     const closingOptimisticId = `close_${position.marketIndex}_${Date.now()}`;
-    
+
     try {
       // ✅ PHASE 1: Immediate UX Feedback (0ms response)
       console.log('⚡ Phase 1: Immediate optimistic updates');
-      
+
       // 1a. Mark position as closing in Redux (immediate UI state change)
       if (walletAddress) {
         dispatch(markPositionAsClosing({
@@ -285,10 +276,9 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
       if (result.success) {
         console.log('✅ Position close API call successful - polling will handle final confirmation');
 
-        // Show success toast
+        // Show success toast with market symbol for proper TokenImage rendering
         const closeMessage = `Closing ${position.direction.toLowerCase()} ${position.market}-perp${position.currentPrice && position.currentPrice > 0 ? ` at ~$${position.currentPrice.toFixed(2)}` : ''}`;
-        const tokenImageUri = getTokenImageUrl(position.market);
-        showToast(closeMessage, false, true, tokenImageUri);
+        showToast(closeMessage, false, true, position.market);
 
         // ✅ Keep optimistic state - polling manager will clean up when confirmed
       } else {
@@ -298,7 +288,7 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
       }
     } catch (error) {
       console.error('❌ Error during optimistic position close:', error);
-      
+
       // ✅ PHASE 3: Error Rollback
       const errorMessage = error instanceof Error ? error.message : 'Failed to close position';
       await handleOptimisticRollback(closingOptimisticId, errorMessage);
@@ -338,17 +328,24 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
           stopLossPrice: position.stopLossPrice,
           takeProfitPrice: position.takeProfitPrice,
         };
-        
+
         chartRef.current.rollbackPositionRemoval(position.marketIndex, positionData);
         console.log('✅ Chart position rollback completed');
       }
 
       // 3. Show error feedback
       showToast(errorMessage, true);
-      
+
     } catch (rollbackError) {
       console.error('❌ Error during rollback:', rollbackError);
       showToast('Position close failed and rollback encountered issues', true);
+    }
+  };
+
+  // ✅ NEW: Handle card press for navigation
+  const handleCardPress = () => {
+    if (onCardPress && !isPositionClosing && !isOptimisticBeingConfirmed) {
+      onCardPress(position.market, position.marketIndex);
     }
   };
 
@@ -356,7 +353,6 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
   const ArrowIcon = position.direction === 'LONG' ? Icons.LongArrow : Icons.ShortArrow;
   const isLongPosition = position.direction === 'LONG';
   const directionColor = isLongPosition ? COLORS.successGreen : COLORS.errorRed;
-  const directionBackgroundColor = isLongPosition ? COLORS.successGreenLight : `${COLORS.errorRed}15`;
 
   // Dynamic gradient colors
   const gradientColors: [string, string, ...string[]] = [
@@ -371,7 +367,12 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
   const tokenImageUri = getTokenImageUrl(position.market);
 
   return (
-    <View style={[styles.perpPositionCard, isLast && { marginBottom: 0 }]}>
+    <TouchableOpacity
+      style={[styles.perpPositionCard, isLast && { marginBottom: 0 }]}
+      onPress={handleCardPress}
+      disabled={isPositionClosing || isOptimisticBeingConfirmed || !onCardPress}
+      activeOpacity={0.8}
+    >
       <BlurView intensity={10} style={styles.buttonBlurView} />
       <LinearGradient
         colors={gradientColors}
@@ -438,8 +439,13 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
                   { flex: 1, justifyContent: 'center', alignItems: 'center' },
                   (isPositionClosing || isOptimisticBeingConfirmed) && { opacity: 0.7 }
                 ]}
-                onPress={handleClosePosition}
+                onPress={(e) => {
+                  e?.stopPropagation();
+                  handleClosePosition();
+                }}
                 disabled={isPositionClosing || isOptimisticBeingConfirmed}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                activeOpacity={0.6}
               >
                 {isPositionClosing ? (
                   <Shimmer
@@ -506,16 +512,26 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
               <Text style={styles.perpDetailLabel}>Take Profit</Text>
               <View style={styles.perpEditableValue}>
                 <ShimmerValue width={60}>
-                  <Text style={styles.perpDetailValue}>
-                    {position.takeProfitPrice ? formatUsd(position.takeProfitPrice) : '--'}
+                  <Text style={[
+                    styles.perpDetailValue,
+                    // ✅ NEW: Visual indicator for optimistic updates
+                    combinedTPSLData?.isOptimistic && { opacity: 0.8 }
+                  ]}>
+                    {(combinedTPSLData?.takeProfitPrice || position.takeProfitPrice) ?
+                      formatUsd((combinedTPSLData?.takeProfitPrice || position.takeProfitPrice)!) : '--'}
                   </Text>
                 </ShimmerValue>
                 <TouchableOpacity
-                  style={styles.perpEditButton}
-                  onPress={handleEditPrices}
+                  style={[styles.perpEditButton, { padding: 6 }]}
+                  onPress={(e) => {
+                    e?.stopPropagation();
+                    handleEditPrices();
+                  }}
                   disabled={isPositionClosing}
+                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                  activeOpacity={0.6}
                 >
-                  <Icons.EditIcon width={12} height={12} color={isPositionClosing ? COLORS.greyMid : COLORS.brandPrimary} />
+                  <Icons.EditIcon width={14} height={14} color={isPositionClosing ? COLORS.greyMid : COLORS.brandPrimary} />
                 </TouchableOpacity>
               </View>
             </View>
@@ -523,16 +539,26 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
               <Text style={styles.perpDetailLabel}>Stop Loss</Text>
               <View style={styles.perpEditableValue}>
                 <ShimmerValue width={60}>
-                  <Text style={styles.perpDetailValue}>
-                    {position.stopLossPrice ? formatUsd(position.stopLossPrice) : '--'}
+                  <Text style={[
+                    styles.perpDetailValue,
+                    // ✅ NEW: Visual indicator for optimistic updates
+                    combinedTPSLData?.isOptimistic && { opacity: 0.8 }
+                  ]}>
+                    {(combinedTPSLData?.stopLossPrice || position.stopLossPrice) ?
+                      formatUsd((combinedTPSLData?.stopLossPrice || position.stopLossPrice)!) : '--'}
                   </Text>
                 </ShimmerValue>
                 <TouchableOpacity
-                  style={styles.perpEditButton}
-                  onPress={handleEditPrices}
+                  style={[styles.perpEditButton, { padding: 6 }]}
+                  onPress={(e) => {
+                    e?.stopPropagation();
+                    handleEditPrices();
+                  }}
                   disabled={isPositionClosing}
+                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                  activeOpacity={0.6}
                 >
-                  <Icons.EditIcon width={12} height={12} color={isPositionClosing ? COLORS.greyMid : COLORS.brandPrimary} />
+                  <Icons.EditIcon width={14} height={14} color={isPositionClosing ? COLORS.greyMid : COLORS.brandPrimary} />
                 </TouchableOpacity>
               </View>
             </View>
@@ -545,6 +571,6 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
           </View>
         </View>
       </LinearGradient>
-    </View>
+    </TouchableOpacity>
   );
 }; 

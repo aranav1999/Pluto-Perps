@@ -9,6 +9,7 @@ import {
   refreshPerpBalance
 } from '@/shared/state/portfolio/reducer';
 import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
+import { balanceRefreshCoordinator } from '@/shared/utils/balanceRefreshCoordinator';
 
 /**
  * Hook for refreshing balances after perp operations or manual refresh
@@ -132,17 +133,17 @@ export const useBalanceRefresh = () => {
       return;
     }
 
-    console.log(`🔄 Starting optimized balance refresh after perp ${operationType}: ${amount}`);
+    console.log(`🔄 Coordinated balance refresh after perp ${operationType}: ${amount}`);
     
     // Mark the operation as completed to invalidate cache immediately
     dispatch(markPerpOperationCompleted({ operationType, amount }));
     
-    // Start balance refresh immediately in parallel with confirmation
-    const refreshPromise = dispatch(refreshAllBalancesAfterPerpOperation(walletAddress));
+    // ✅ NEW: Use coordinator with appropriate priority
+    const priority = operationType === 'position_closed' ? 'high' : 'normal';
+    const reason = `${operationType}_${amount}`;
     
-    // If we have a transaction signature, wait for confirmation (but with timeout)
     if (txSignature) {
-      console.log('⏳ Waiting for transaction confirmation (max 20s)...');
+      console.log('⏳ Waiting for transaction confirmation before coordinated refresh...');
       
       // Use Promise.race to add timeout
       const confirmationPromise = waitForTransactionConfirmation(txSignature);
@@ -154,34 +155,32 @@ export const useBalanceRefresh = () => {
       );
       
       await Promise.race([confirmationPromise, timeoutPromise]);
-    } else {
-      // If no signature, wait a minimal amount of time
-      console.log('⏳ No transaction signature, waiting 2 seconds before proceeding...');
-      await new Promise(resolve => setTimeout(resolve, 2000));
-    }
-    
-    // Wait for the balance refresh to complete (with timeout)
-    try {
-      await Promise.race([
-        refreshPromise,
-        new Promise((_, reject) => 
-          setTimeout(() => reject(new Error('Balance refresh timeout')), 15000) // 15 second timeout
-        )
-      ]);
       
-      console.log('✅ Optimized balance refresh completed');
-    } catch (error) {
-      console.error('❌ Error during balance refresh:', error);
-      // Still try one more time as a fallback, but don't wait long
-      setTimeout(() => {
-        console.log('🔄 Quick retry balance refresh after error');
-        dispatch(refreshAllBalancesAfterPerpOperation(walletAddress));
-      }, 2000); // Reduced from 5s to 2s
+      // ✅ COORDINATED: Request refresh through coordinator after confirmation
+      balanceRefreshCoordinator.requestRefresh(
+        walletAddress, 
+        `${reason}_confirmed`, 
+        priority,
+        async () => {
+          await dispatch(refreshAllBalancesAfterPerpOperation(walletAddress));
+        }
+      );
+    } else {
+      // ✅ COORDINATED: Request refresh for operations without transaction
+      balanceRefreshCoordinator.requestRefresh(
+        walletAddress, 
+        reason, 
+        priority,
+        async () => {
+          await new Promise(resolve => setTimeout(resolve, 2000));
+          await dispatch(refreshAllBalancesAfterPerpOperation(walletAddress));
+        }
+      );
     }
   }, [dispatch, walletAddress, waitForTransactionConfirmation]);
 
   /**
-   * Force a complete refresh of all balances AND perp data
+   * ✅ ENHANCED: Force a complete refresh using coordinator
    * Useful for manual refresh or when you want to ensure fresh data
    * This includes spot wallet, perp balances, and perp positions
    */
@@ -191,28 +190,29 @@ export const useBalanceRefresh = () => {
       return;
     }
 
-    console.log('🔄 Force refreshing ALL balances and perp data');
+    console.log('🔄 Coordinated force refresh of ALL balances and perp data');
     
-    // Invalidate cache first to ensure fresh fetch
-    dispatch(invalidatePortfolioCache());
-    
-    // Refresh portfolio data (spot wallet)
-    const portfolioPromise = dispatch(fetchAllPortfolioData(walletAddress));
-    
-    // Refresh perp data (balances and positions)
-    const perpPromise = dispatch(refreshAllBalancesAfterPerpOperation(walletAddress));
-    
-    // Wait for both to complete
-    try {
-      await Promise.all([portfolioPromise, perpPromise]);
-      console.log('✅ Complete refresh finished successfully');
-    } catch (error) {
-      console.error('❌ Error during complete refresh:', error);
-    }
+    // ✅ HIGH PRIORITY: User-initiated refresh should be fast
+    balanceRefreshCoordinator.requestRefresh(
+      walletAddress,
+      'manual_force_refresh',
+      'high',
+      async () => {
+        // Invalidate cache first to ensure fresh fetch
+        dispatch(invalidatePortfolioCache());
+        
+        // Refresh portfolio data (spot wallet) and perp data in parallel
+        const portfolioPromise = dispatch(fetchAllPortfolioData(walletAddress));
+        const perpPromise = dispatch(refreshAllBalancesAfterPerpOperation(walletAddress));
+        
+        await Promise.all([portfolioPromise, perpPromise]);
+        console.log('✅ Coordinated complete refresh finished successfully');
+      }
+    );
   }, [dispatch, walletAddress]);
 
   /**
-   * Comprehensive refresh for manual pull-to-refresh
+   * ✅ ENHANCED: Comprehensive refresh using coordinator for pull-to-refresh
    * This refreshes everything: spot wallet, perp balances, perp positions
    */
   const refreshAllData = useCallback(async () => {
@@ -221,15 +221,18 @@ export const useBalanceRefresh = () => {
       return;
     }
 
-    console.log('🔄 Comprehensive data refresh initiated');
+    console.log('🔄 Coordinated comprehensive data refresh initiated');
     
-    try {
-      // Use the new comprehensive refresh action that handles everything
-      await dispatch(refreshAllDataComprehensive(walletAddress));
-      console.log('✅ Comprehensive refresh completed');
-    } catch (error) {
-      console.error('❌ Error during comprehensive refresh:', error);
-    }
+    // ✅ HIGH PRIORITY: Manual refresh should be responsive
+    balanceRefreshCoordinator.requestRefresh(
+      walletAddress,
+      'comprehensive_manual_refresh',
+      'high',
+      async () => {
+        await dispatch(refreshAllDataComprehensive(walletAddress));
+        console.log('✅ Coordinated comprehensive refresh completed');
+      }
+    );
   }, [dispatch, walletAddress]);
 
   /**
@@ -259,13 +262,25 @@ export const useBalanceRefresh = () => {
       return;
     }
 
-    console.log('🔄 Perp balance refresh initiated');
+    console.log('🔄 Perp balance refresh requested (debounced via coordinator)');
     
+    // Route through the balance refresh coordinator to avoid racing
+    // with concurrent comprehensive refreshes triggered elsewhere
     try {
-      await dispatch(refreshPerpBalance(walletAddress));
-      console.log('✅ Perp balance refresh completed');
+      await new Promise<void>((resolve) => {
+        balanceRefreshCoordinator.requestRefresh(
+          walletAddress,
+          'perp_balance_only',
+          'high',
+          async () => {
+            await dispatch(refreshPerpBalance(walletAddress));
+            resolve();
+          }
+        );
+      });
+      console.log('✅ Perp balance refresh (coordinated) completed');
     } catch (error) {
-      console.error('❌ Error during perp balance refresh:', error);
+      console.error('❌ Failed to queue perp balance refresh:', error);
     }
   }, [dispatch, walletAddress]);
 

@@ -313,9 +313,6 @@ export class DriftWebSocketService {
       market,
     });
 
-    console.log(`🔔 Attempting to subscribe to trades: ${marketType} ${market}`);
-    console.log(`📜 Subscription message: ${subscription}`);
-
     // Check if already subscribed to prevent duplicate subscriptions
     if (this.subscriptions.has(subscription)) {
       console.log(`⚠️ Already subscribed to trades: ${marketType} ${market}`);

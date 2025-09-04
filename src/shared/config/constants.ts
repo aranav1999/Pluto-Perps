@@ -65,33 +65,6 @@ export const JUPITER_CONFIG = {
   apiKey: JUPITER_API_KEY,
 };
 
-// Jupiter Ultra API reliability configuration
-export const JUPITER_RELIABILITY_CONFIG = {
-  retry: {
-    maxRetries: 1,        // ✅ OPTIMIZED: Reduced from 3 to 1 (saves ~3s on failures)
-    baseDelay: 500,       // ✅ OPTIMIZED: Reduced from 1000ms to 500ms (saves 0.5s per retry)
-    maxDelay: 2000,       // ✅ OPTIMIZED: Reduced from 15000ms to 2000ms (caps max delay)
-    backoffMultiplier: 1.2, // ✅ OPTIMIZED: Reduced from 1.5 for faster retries
-    jitter: false         // ✅ OPTIMIZED: Disabled for consistent timing
-  },
-  slippage: {
-    dynamicSlippage: true,
-    restrictIntermediateTokens: true,
-    maxAccounts: 64,
-    dynamicComputeUnitLimit: true
-  },
-  priorityFees: {
-    enabled: true,
-    autoOptimization: true,
-    maxLamports: 1000000 // 0.01 SOL max priority fee
-  },
-  validation: {
-    preflightChecks: false,      // ✅ OPTIMIZED: Disabled to skip validation delays (saves ~1s)
-    networkConnectivityTest: false, // ✅ OPTIMIZED: Disabled - Jupiter handles network issues
-    balanceValidation: false     // ✅ OPTIMIZED: Disabled - using cached balance service instead
-  }
-};
-
 export const DEFAULT_IMAGES: Record<string, any> = {
   SENDlogo: require('@/assets/images/SENDlogo.png'),
 };

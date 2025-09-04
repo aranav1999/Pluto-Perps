@@ -29,10 +29,7 @@ import {
   setSelectedFeeTier as setFeeTier,
   setTransactionMode as setMode
 } from '@/shared/state/transaction/reducer';
-import {
-  showSuccessNotification,
-  showErrorNotification,
-} from '@/shared/state/notification/reducer';
+import { useToast } from '@/shared/contexts/ToastContext';
 import { CLUSTER, HELIUS_STAKED_URL } from '@env';
 import { TransactionService } from '@/modules/wallet-providers/services/transaction/transactionService';
 import { TokenInfo, fetchTokenBalance, DEFAULT_SOL_TOKEN } from '@/modules/data-module';
@@ -42,6 +39,7 @@ import TYPOGRAPHY from '@/assets/typography';
 import Icons from '@/assets/svgs';
 import { ENDPOINTS } from '@/shared/config/constants';
 import { useAnalytics } from '@/shared/services/analyticsService';
+import { selectPortfolioTokens, selectSolBalance, selectSolPrice, selectBirdeyeLoading } from '@/shared/state/portfolio/selectors';
 
 // Import enhanced UI components from SwapComponents
 import {
@@ -64,6 +62,7 @@ export interface TransferBalanceButtonProps {
   externalSetModalVisible?: (visible: boolean) => void;
   hideButton?: boolean; // Hide the button completely, only show modal
   preselectedToken?: any; // Portfolio token that should be preselected when modal opens
+  onTransferComplete?: () => void; // Callback when transfer completes successfully
 }
 
 const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
@@ -80,11 +79,13 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
   externalSetModalVisible,
   hideButton = false,
   preselectedToken,
+  onTransferComplete,
 }) => {
   const { t } = useTranslation();
   const navigation = useNavigation();
   const dispatch = useAppDispatch();
   const analytics = useAnalytics();
+  const { showToast } = useToast();
   const [sendModalVisible, setSendModalVisible] = useState(false);
   const [selectedMode, setSelectedMode] = useState<'jito' | 'priority' | null>('jito');
   const [selectedFeeTier, setSelectedFeeTier] = useState<
@@ -115,48 +116,70 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
   const [loadingTokenData, setLoadingTokenData] = useState(false);
   const [keyboardVisible, setKeyboardVisible] = useState(false);
   const [resetSlider, setResetSlider] = useState(0);
+  const [balanceNotification, setBalanceNotification] = useState<{ type: 'error' | 'warning' | 'info', message: string } | null>(null);
 
   // Animation refs for keypad
   const keypadOpacity = useRef(new Animated.Value(1)).current;
   const keypadTranslateY = useRef(new Animated.Value(0)).current;
 
+  // Helper function to show balance notifications
+  const showBalanceNotification = useCallback((type: 'error' | 'warning' | 'info', message: string) => {
+    setBalanceNotification({ type, message });
+    // Auto-hide after 3 seconds
+    setTimeout(() => {
+      setBalanceNotification(null);
+    }, 3000);
+  }, []);
+
   const currentProvider = useAppSelector(state => state.auth.provider);
   const transactionState = useAppSelector(state => state.transaction);
 
-  // Get portfolio tokens and SOL price from Redux state
-  const portfolioTokens = useAppSelector(state => state.portfolio.birdeyeData.tokens);
-  const solPrice = useAppSelector(state => state.portfolio.solPrice);
+  // Get portfolio data from Redux state using selectors
+  const portfolioTokens = useAppSelector(selectPortfolioTokens);
+  const solBalance = useAppSelector(selectSolBalance);
+  const solPrice = useAppSelector(selectSolPrice);
+  const portfolioLoading = useAppSelector(selectBirdeyeLoading);
 
-  // Get current token price dynamically
-  const getCurrentTokenPrice = useCallback((token: TokenInfo): number => {
-    if (!token) return 0;
+  // Get current token price and balance from portfolio state
+  const getCurrentTokenData = useCallback((token: TokenInfo): { price: number; balance: number | null } => {
+    if (!token) return { price: 0, balance: null };
 
-    // For SOL, use SOL price from Redux state
+    // For SOL, use SOL price and balance from Redux state
     if (token.symbol === 'SOL' || token.address === 'So11111111111111111111111111111111111111112') {
-      return solPrice || 0;
+      return {
+        price: solPrice || 0,
+        balance: solBalance || 0
+      };
     }
 
-    // For other tokens, try to find price from portfolio data
+    // For other tokens, try to find price and balance from portfolio data
     const portfolioToken = portfolioTokens?.find(t =>
       t.address === token.address || t.symbol === token.symbol
     );
 
     if (portfolioToken) {
-      return portfolioToken.priceInUSD || 0;
+      return {
+        price: portfolioToken.priceInUSD || 0,
+        balance: parseFloat(portfolioToken.balance || '0')
+      };
     }
 
-    // Fallback to token.price if available
-    return token.price || 0;
-  }, [solPrice, portfolioTokens]);
+    // Fallback to token.price if available, no balance data
+    return {
+      price: token.price || 0,
+      balance: null
+    };
+  }, [solPrice, solBalance, portfolioTokens]);
 
-  // Update current token price whenever selected token or prices change
+  // Update current token price and balance whenever selected token or portfolio data changes
   useEffect(() => {
     if (selectedToken) {
-      const price = getCurrentTokenPrice(selectedToken);
+      const { price, balance } = getCurrentTokenData(selectedToken);
       setCurrentTokenPrice(price);
-      console.log('[TransferBalanceButton] Token price updated:', selectedToken.symbol, '=', price);
+      setCurrentBalance(balance);
+      console.log('[TransferBalanceButton] Token data updated:', selectedToken.symbol, '= price:', price, 'balance:', balance);
     }
-  }, [selectedToken, getCurrentTokenPrice]);
+  }, [selectedToken, getCurrentTokenData]);
 
   const { wallet, address, isMWA } = useWallet();
 
@@ -180,6 +203,7 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
       setLoading(false);
       setCurrentStage('preparation');
       setWalletAddressError('');
+      setBalanceNotification(null);
 
       if (!showCustomWalletInput) {
         setCustomWalletAddress(recipientAddress);
@@ -203,10 +227,11 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
         };
         setSelectedToken(convertedToken);
 
-        // Set price for preselected token immediately
-        const price = getCurrentTokenPrice(convertedToken);
+        // Set price and balance for preselected token immediately
+        const { price, balance } = getCurrentTokenData(convertedToken);
         setCurrentTokenPrice(price);
-        console.log('🔄 [TransferBalanceButton] Preselected token set:', convertedToken.symbol, 'price:', price);
+        setCurrentBalance(balance);
+        console.log('🔄 [TransferBalanceButton] Preselected token set:', convertedToken.symbol, 'price:', price, 'balance:', balance);
       }
 
       // Add keyboard listeners when modal opens
@@ -260,12 +285,13 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
       setResultMsg('');
       setLoading(false);
       setKeyboardVisible(false);
+      setBalanceNotification(null);
       // Reset selected token to default when modal closes and no preselected token
       if (!preselectedToken) {
         setSelectedToken(DEFAULT_SOL_TOKEN);
       }
     }
-  }, [sendModalVisible, recipientAddress, showCustomWalletInput, preselectedToken, getCurrentTokenPrice]);
+  }, [sendModalVisible, recipientAddress, showCustomWalletInput, preselectedToken, getCurrentTokenData]);
 
   // Update custom wallet address when recipientAddress prop changes (e.g., from QR scan)
   useEffect(() => {
@@ -362,11 +388,12 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
     setAmountSol(''); // Reset amount when token changes
     setCurrentBalance(null); // Reset balance when token changes
 
-    // Immediately update token price for the newly selected token
-    const price = getCurrentTokenPrice(token);
+    // Immediately update token price and balance for the newly selected token
+    const { price, balance } = getCurrentTokenData(token);
     setCurrentTokenPrice(price);
-    console.log('[TransferBalanceButton] Token selected, price set:', token.symbol, '=', price);
-  }, [analytics, selectedToken, address, getCurrentTokenPrice]);
+    setCurrentBalance(balance);
+    console.log('[TransferBalanceButton] Token selected, data set:', token.symbol, '= price:', price, 'balance:', balance);
+  }, [analytics, selectedToken, address, getCurrentTokenData]);
 
   const handleSendTransaction = async () => {
     const startTime = Date.now();
@@ -503,13 +530,20 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
       setCurrentStage('complete');
       setLoading(false);
 
-      // Dispatch success notification
-      console.log('[TransferBalanceButton] Dispatching success notification');
-      dispatch(showSuccessNotification({
-        message: `Successfully sent ${parsedAmount} ${selectedToken.symbol} to recipient`,
-        signature: signature
-      }));
+      // Show success notification
+      console.log('[TransferBalanceButton] Showing success notification');
+      showToast(
+        `Successfully sent ${parsedAmount} ${selectedToken.symbol} to recipient`,
+        false, // isError
+        true   // isSuccess
+      );
       console.log('[TransferBalanceButton] Success notification dispatched');
+
+      // Call the completion callback to refresh parent component
+      if (onTransferComplete) {
+        console.log('[TransferBalanceButton] Calling onTransferComplete callback');
+        onTransferComplete();
+      }
 
       setTimeout(() => {
         setSendModalVisible(false);
@@ -542,12 +576,14 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
       setResultMsg('');
       setErrorMsg(err.message || 'Transaction failed. Please try again.');
 
-      // Dispatch error notification
-      console.log('[TransferBalanceButton] Dispatching error notification');
-      dispatch(showErrorNotification({
-        message: err.message || 'Transaction failed. Please try again.'
-      }));
-      console.log('[TransferBalanceButton] Error notification dispatched');
+      // Show error notification
+      console.log('[TransferBalanceButton] Showing error notification');
+      showToast(
+        err.message || 'Transaction failed. Please try again.',
+        true,  // isError
+        false  // isSuccess
+      );
+      console.log('[TransferBalanceButton] Error notification shown');
 
       TransactionService.showError(err);
 
@@ -557,51 +593,13 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
     }
   };
 
-  // Use refs to prevent re-rendering loops
-  const fetchingRef = useRef(false);
-  const lastFetchRef = useRef<{ wallet: string | null; token: TokenInfo | null }>({ wallet: null, token: null });
+  // Get fresh balance from portfolio state for MAX button
+  const getTokenBalanceFromPortfolio = useCallback((token: TokenInfo): number => {
+    const { balance } = getCurrentTokenData(token);
+    return balance || 0;
+  }, [getCurrentTokenData]);
 
-  // Manual fetch for specific cases (like MAX button)
-  const fetchTokenBalanceData = async () => {
-    if (!wallet || !selectedToken || fetchingRef.current) {
-      return;
-    }
-
-    try {
-      fetchingRef.current = true;
-      setLoadingTokenData(true);
-
-      const addr = (wallet as any).address || (wallet as any).publicKey;
-      if (!addr) {
-        console.error('No wallet address available');
-        return;
-      }
-
-      const walletAddrString = typeof addr === 'string' ? addr : addr.toString();
-      const publicKey = typeof addr === 'string'
-        ? new PublicKey(addr)
-        : addr;
-
-      const balance = await fetchTokenBalance(publicKey, selectedToken);
-      setCurrentBalance(balance);
-
-      // Set current token price using dynamic price fetching
-      const price = getCurrentTokenPrice(selectedToken);
-      setCurrentTokenPrice(price);
-
-      // Update last fetch reference
-      lastFetchRef.current = { wallet: walletAddrString, token: selectedToken };
-
-    } catch (error) {
-      console.error('Error fetching token balance:', error);
-      setCurrentBalance(0);
-    } finally {
-      setLoadingTokenData(false);
-      fetchingRef.current = false;
-    }
-  };
-
-  const fetchMaxBalance = async () => {
+  const fetchMaxBalance = useCallback(() => {
     console.log('[TransferBalanceButton] MAX clicked for token:', selectedToken?.symbol);
 
     // Track MAX button usage
@@ -611,111 +609,90 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
       user_wallet: address,
     });
 
-    if (!wallet || !selectedToken) {
-      Alert.alert(t('common.error'), t('transfer.noTokenSelected'));
+    if (!selectedToken) {
+      showBalanceNotification('error', 'No token selected');
       return;
     }
 
     try {
       setFetchingBalance(true);
 
-      // Get fresh balance
-      const addr = (wallet as any).address || (wallet as any).publicKey;
-      if (!addr) {
-        Alert.alert(t('common.error'), t('transfer.noRecipientAddress'));
+      // Get balance from portfolio state
+      const portfolioBalance = getTokenBalanceFromPortfolio(selectedToken);
+
+      console.log('[TransferBalanceButton] MAX balance for', selectedToken.symbol, ':', portfolioBalance);
+
+      if (!portfolioBalance || portfolioBalance <= 0) {
+        showBalanceNotification('error', `No ${selectedToken.symbol} balance available`);
         setFetchingBalance(false);
         return;
       }
 
-      const publicKey = typeof addr === 'string' ? new PublicKey(addr) : addr;
-      const freshBalance = await fetchTokenBalance(publicKey, selectedToken);
+      // Update the current balance state
+      setCurrentBalance(portfolioBalance);
 
-      console.log('[TransferBalanceButton] MAX balance for', selectedToken.symbol, ':', freshBalance);
+      // For SOL, calculate precise lamport-based max transfer amount
+      let maxTransferAmount = portfolioBalance;
+      if (selectedToken.symbol === 'SOL' || selectedToken.address === 'So11111111111111111111111111111111111111112') {
+        // Convert to lamports for precise calculation
+        const balanceInLamports = Math.floor(portfolioBalance * LAMPORTS_PER_SOL);
 
-      if (!freshBalance || freshBalance <= 0) {
-        Alert.alert(t('transfer.insufficientBalance'), t('transfer.notEnoughTokens', { symbol: selectedToken.symbol }));
-        setFetchingBalance(false);
-        return;
-      }
+        // Reserve adequate buffer for transaction fees
+        // Solana transactions typically cost 5000-15000 lamports, so reserve 0.001 SOL to be safe
+        const estimatedFeeLamports = 1_000_000; // 0.001 SOL - safe buffer for transfers
 
-      // Update the current balance state with fresh data
-      setCurrentBalance(freshBalance);
+        // Calculate max transfer amount
+        const maxTransferLamports = Math.max(0, balanceInLamports - estimatedFeeLamports);
 
-      // For SOL, reserve some for fees
-      let maxTransferAmount = freshBalance;
-      if (selectedToken.symbol === 'SOL' ||
-        selectedToken.address === 'So11111111111111111111111111111111111111112') {
-        maxTransferAmount = Math.max(0, freshBalance - 0.01); // Reserve 0.01 SOL for fees
+        if (maxTransferLamports <= 0) {
+          // If balance is too low even for minimal fee, show actual balance info
+          showBalanceNotification('warning', `Balance too low for transfer (${portfolioBalance.toFixed(9)} SOL available, need ~0.001 SOL for fees)`);
+          setFetchingBalance(false);
+          return;
+        }
+
+        // Convert back to SOL with full precision
+        maxTransferAmount = maxTransferLamports / LAMPORTS_PER_SOL;
+
+        // Show actual max amount with realistic fee info
+        const feeAmount = estimatedFeeLamports / LAMPORTS_PER_SOL;
+        console.log(`[TransferBalanceButton] SOL MAX: Balance=${portfolioBalance}, MaxTransfer=${maxTransferAmount}, Fee=${feeAmount}`);
+      } else {
+        // For non-SOL tokens, use full balance
+        maxTransferAmount = portfolioBalance;
       }
 
       if (maxTransferAmount <= 0) {
-        Alert.alert(t('transfer.insufficientBalance'), t('transfer.notEnoughAfterFees', { symbol: selectedToken.symbol }));
+        showBalanceNotification('warning', `Insufficient ${selectedToken.symbol} balance after fees`);
         setFetchingBalance(false);
         return;
       }
 
-      const formattedAmount = maxTransferAmount.toFixed(Math.min(9, maxTransferAmount.toString().split('.')[1]?.length || 9));
+      // Format with proper precision - don't round unnecessarily
+      let formattedAmount: string;
+      if (selectedToken.symbol === 'SOL') {
+        // For SOL, keep up to 9 decimal places (lamport precision)
+        formattedAmount = maxTransferAmount.toFixed(9).replace(/\.?0+$/, '');
+      } else {
+        // For other tokens, use their decimals or up to 9
+        const decimals = selectedToken.decimals || 9;
+        formattedAmount = maxTransferAmount.toFixed(decimals).replace(/\.?0+$/, '');
+      }
+
       setAmountSol(formattedAmount);
 
       setFetchingBalance(false);
     } catch (error) {
       console.error('[TransferBalanceButton] Error setting max balance:', error);
-      Alert.alert(t('common.error'), t('transfer.failedToSetMax'));
+      showBalanceNotification('error', 'Failed to set MAX amount');
       setFetchingBalance(false);
     }
-  };
+  }, [selectedToken, analytics, amountSol, address, t, getTokenBalanceFromPortfolio, showBalanceNotification]);
 
-  // Memoize wallet address to prevent unnecessary re-renders
-  const walletAddress = useMemo(() => {
-    if (!wallet) return null;
-    const addr = (wallet as any).address || (wallet as any).publicKey;
-    if (!addr) return null;
-    return typeof addr === 'string' ? addr : addr.toString();
-  }, [wallet]);
-
-  // Fetch token balance when selected token or wallet address changes
+  // Update loading state based on portfolio loading state
   useEffect(() => {
-    if (!selectedToken || !walletAddress || fetchingRef.current) {
-      return;
-    }
-
-    // Prevent duplicate fetches for the same wallet/token combination
-    const lastFetch = lastFetchRef.current;
-    if (lastFetch.wallet === walletAddress &&
-      lastFetch.token?.address === selectedToken.address) {
-      return;
-    }
-
-    const fetchBalance = async () => {
-      try {
-        fetchingRef.current = true;
-        setLoadingTokenData(true);
-
-        const publicKey = typeof walletAddress === 'string'
-          ? new PublicKey(walletAddress)
-          : walletAddress;
-
-        const balance = await fetchTokenBalance(publicKey, selectedToken);
-        setCurrentBalance(balance);
-
-        // Set current token price using dynamic price fetching
-        const price = getCurrentTokenPrice(selectedToken);
-        setCurrentTokenPrice(price);
-
-        // Update last fetch reference
-        lastFetchRef.current = { wallet: walletAddress, token: selectedToken };
-
-      } catch (error) {
-        console.error('[TransferBalanceButton] Error fetching token balance:', error);
-        setCurrentBalance(0);
-      } finally {
-        setLoadingTokenData(false);
-        fetchingRef.current = false;
-      }
-    };
-
-    fetchBalance();
-  }, [selectedToken?.address, walletAddress]); // Only depend on token address and wallet address
+    setLoadingTokenData(portfolioLoading);
+  }, [portfolioLoading]);
 
   const showSendToWalletButton =
     (currentProvider === 'privy' ||
@@ -743,26 +720,30 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
     } else if (key === 'max') {
       fetchMaxBalance();
     } else if (key.includes('%')) {
-      // Handle percentage buttons - fetch balance if not available, then apply percentage
-      const applyPercentage = async () => {
-        let balance = currentBalance;
+      // Handle percentage buttons using portfolio balance
+      if (selectedToken) {
+        const balance = getTokenBalanceFromPortfolio(selectedToken);
 
-        // If balance is not available, fetch it first
-        if (balance === null) {
-          await fetchTokenBalanceData();
-          balance = currentBalance; // Get the updated balance
-        }
+        if (balance > 0) {
+          let effectiveBalance = balance;
 
-        if (balance !== null && balance > 0) {
-          const percentage = parseInt(key.replace('%', '')) / 100;
-          const amount = (balance * percentage).toString();
-          setAmountSol(amount);
+          // For SOL, subtract adequate fee buffer from balance before calculating percentage
+          if (selectedToken.symbol === 'SOL' || selectedToken.address === 'So11111111111111111111111111111111111111112') {
+            const safeFee = 1_000_000 / LAMPORTS_PER_SOL; // 0.001 SOL
+            effectiveBalance = Math.max(0, balance - safeFee);
+          }
+
+          if (effectiveBalance > 0) {
+            const percentage = parseInt(key.replace('%', '')) / 100;
+            const amount = (effectiveBalance * percentage).toString();
+            setAmountSol(amount);
+          } else {
+            showBalanceNotification('warning', `Balance too low for ${key} transfer after fees`);
+          }
         } else {
           console.warn('[TransferBalanceButton] No balance available for percentage calculation');
         }
-      };
-
-      applyPercentage();
+      }
     } else if (key === '.') {
       // Only add decimal point if there isn't one already
       if (!amountSol.includes('.')) {
@@ -778,15 +759,15 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
         return prev + key;
       });
     }
-  }, [amountSol, currentBalance, fetchMaxBalance]);
+  }, [amountSol, selectedToken, getTokenBalanceFromPortfolio, fetchMaxBalance]);
 
   // Helper function to determine if slider should be enabled and get status
   const getSliderStatus = useMemo(() => {
     console.log('[TransferBalanceButton] getSliderStatus check - amountSol:', amountSol, 'loading:', loading, 'showCustomWalletInput:', showCustomWalletInput, 'customWalletAddress:', customWalletAddress, 'recipientAddress:', recipientAddress, 'currentBalance:', currentBalance);
-    
-    // Must have an amount
-    if (!amountSol || amountSol === '0') {
-      console.log('[TransferBalanceButton] Slider disabled: no amount');
+
+    // Must have an amount greater than 0
+    if (!amountSol || amountSol === '0' || parseFloat(amountSol) <= 0 || isNaN(parseFloat(amountSol))) {
+      console.log('[TransferBalanceButton] Slider disabled: no amount or amount <= 0');
       return { enabled: false, text: 'Swipe to Send' };
     }
 
@@ -825,15 +806,17 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
     if (currentBalance !== null) {
       const requestedAmount = parseFloat(amountSol);
       let availableBalance = currentBalance;
-      
-      // For SOL, reserve some for fees
+
+      // For SOL, reserve adequate amount for fees
       if (selectedToken.symbol === 'SOL' || selectedToken.address === 'So11111111111111111111111111111111111111112') {
-        availableBalance = Math.max(0, currentBalance - 0.01); // Reserve 0.01 SOL for fees
+        // Use same fee buffer as MAX calculation: 1,000,000 lamports = 0.001 SOL
+        const safeFee = 1_000_000 / LAMPORTS_PER_SOL; // 0.001 SOL
+        availableBalance = Math.max(0, currentBalance - safeFee);
       }
-      
+
       if (requestedAmount > availableBalance) {
         console.log('[TransferBalanceButton] Slider disabled: insufficient balance', requestedAmount, '>', availableBalance);
-        return { enabled: false, text: 'Insufficient Funds' };
+        return { enabled: false, text: 'Insufficient Balance' };
       }
     }
 
@@ -918,7 +901,11 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
                 <Text style={modalOverlayStyles.compactAmountLabel}>Amount</Text>
                 {currentTokenPrice && amountSol ? (
                   <Text style={modalOverlayStyles.compactUsdEquivalent}>
-                    ≈ ${((Number(amountSol) * currentTokenPrice)).toFixed(2)}
+                    ≈ ${(() => {
+                      const amount = Number(amountSol);
+                      const usdValue = amount * currentTokenPrice;
+                      return (isNaN(usdValue) || !isFinite(usdValue)) ? '0.00' : usdValue.toFixed(2);
+                    })()}
                   </Text>
                 ) : null}
               </View>
@@ -928,6 +915,18 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
             </View>
           </View>
         </View>
+
+        {/* Balance Notification */}
+        {balanceNotification && (
+          <View style={[
+            modalOverlayStyles.balanceNotification,
+            modalOverlayStyles[`balanceNotification${balanceNotification.type.charAt(0).toUpperCase() + balanceNotification.type.slice(1)}`]
+          ]}>
+            <Text style={modalOverlayStyles.balanceNotificationText}>
+              {balanceNotification.message}
+            </Text>
+          </View>
+        )}
 
         {/* Second Section: Recipient Address */}
         {showCustomWalletInput && (
@@ -1142,7 +1141,6 @@ const TransferBalanceButton: React.FC<TransferBalanceButtonProps> = ({
         visible={showSelectTokenModal}
         onClose={() => setShowSelectTokenModal(false)}
         onTokenSelected={handleTokenSelected}
-        portfolioTokens={portfolioTokens || []}
       />
     </View>
   );

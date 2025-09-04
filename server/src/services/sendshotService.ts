@@ -3,7 +3,7 @@
 import axios, { AxiosResponse } from 'axios';
 
 // Sendshot API Configuration
-const SENDSHOT_API_BASE_URL = process.env.SENDSHOT_API_BASE_URL || 'https://sendhsot-minter-peand.ondigitalocean.app';
+const SENDSHOT_API_BASE_URL = process.env.SENDSHOT_API_BASE_URL || 'https://api.sendshot.ag';
 const SENDSHOT_API_KEY = process.env.SENDSHOT_API_KEY || 'FF5AFEBE-C665-4EC4-B78F-CDA2D1ADC70F';
 
 export interface SendshotLaunchParams {

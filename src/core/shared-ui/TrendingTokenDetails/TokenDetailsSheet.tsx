@@ -14,6 +14,7 @@ import {
     StyleSheet,
     Linking,
 } from 'react-native';
+import LottieView from 'lottie-react-native';
 import * as Clipboard from 'expo-clipboard';
 import { BaseDrawer } from '@/shared/components/drawers';
 import Svg, { Path, Circle, Defs, LinearGradient as SvgLinearGradient, Stop } from 'react-native-svg';
@@ -81,42 +82,8 @@ const SimpleSkeleton: React.FC<{ width: number; height: number }> = React.memo((
     </View>
 ));
 
-// Animated chart skeleton with shimmer and soft grid lines
+// Lottie-based chart skeleton animation
 const ChartSkeleton: React.FC<{ width: number; height: number }> = React.memo(({ width, height }) => {
-    const shimmerAnim = useRef(new Animated.Value(0)).current;
-
-    useEffect(() => {
-        const loop = Animated.loop(
-            Animated.timing(shimmerAnim, {
-                toValue: 1,
-                duration: 1400,
-                easing: Easing.linear,
-                useNativeDriver: true,
-            })
-        );
-        loop.start();
-        return () => loop.stop();
-    }, []);
-
-    const translateX = shimmerAnim.interpolate({
-        inputRange: [0, 1],
-        outputRange: [-width, width],
-    });
-
-    const gridLine = (i: number, total: number) => (
-        <View
-            key={`grid-${i}`}
-            style={{
-                position: 'absolute',
-                top: ((i + 1) / (total + 1)) * height,
-                left: 12,
-                right: 12,
-                height: 1,
-                backgroundColor: 'rgba(255,255,255,0.06)',
-            }}
-        />
-    );
-
     return (
         <View
             style={{
@@ -125,41 +92,20 @@ const ChartSkeleton: React.FC<{ width: number; height: number }> = React.memo(({
                 borderRadius: 12,
                 backgroundColor: COLORS.drawerBg,
                 overflow: 'hidden',
-                borderWidth: 1,
-                borderColor: COLORS.borderDarkColor,
+                justifyContent: 'center',
+                alignItems: 'center',
             }}
         >
-            {/* Subtle grid lines */}
-            {Array.from({ length: 4 }).map((_, i) => gridLine(i, 4))}
-
-            {/* Placeholder sparkline blocks (left/right fades) */}
-            <LinearGradient
-                colors={['rgba(255,255,255,0.05)', 'rgba(255,255,255,0.0)']}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 0 }}
-                style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 24 }}
-            />
-            <LinearGradient
-                colors={['rgba(255,255,255,0.0)', 'rgba(255,255,255,0.05)']}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 0 }}
-                style={{ position: 'absolute', right: 0, top: 0, bottom: 0, width: 24 }}
-            />
-
-            {/* Animated shimmer sweep */}
-            <Animated.View
+            <LottieView
+                source={require('@/assets/animation/drawer_graph_skeleton.json')}
+                autoPlay
+                loop
                 style={{
-                    ...StyleSheet.absoluteFillObject,
-                    transform: [{ translateX }],
+                    width: width * 1.2,
+                    height: height * 1.1,
                 }}
-            >
-                <LinearGradient
-                    colors={['transparent', 'rgba(255,255,255,0.08)', 'transparent']}
-                    start={{ x: 0, y: 0 }}
-                    end={{ x: 1, y: 0 }}
-                    style={{ width: Math.max(width * 0.45, 120), height: '100%' }}
-                />
-            </Animated.View>
+                resizeMode="cover"
+            />
         </View>
     );
 });
@@ -174,7 +120,11 @@ const TokenHeader: React.FC<{
     headerCondensed: Animated.Value;
     displayPrice: number;
     priceChangeData: { amount: string; percentage: string; isPositive: boolean };
-}> = React.memo(({ token, metadata, swapButtonScale, onStarPress, isStarred, headerCondensed, displayPrice, priceChangeData }) => {
+    isCondensed: boolean;
+    starOpacity: Animated.Value;
+    priceOpacity: Animated.Value;
+    priceScale: Animated.Value;
+}> = React.memo(({ token, metadata, swapButtonScale, onStarPress, isStarred, headerCondensed, displayPrice, priceChangeData, isCondensed, starOpacity, priceOpacity, priceScale }) => {
     const { t } = useTranslation();
     const imageOpacity = useRef(new Animated.Value(0)).current;
     const hasLoadedRef = useRef(false);
@@ -286,21 +236,7 @@ const TokenHeader: React.FC<{
         }
     };
 
-    // Animated values for condensed state
-    const starOpacity = headerCondensed.interpolate({
-        inputRange: [0, 1],
-        outputRange: [1, 0],
-    });
 
-    const priceOpacity = headerCondensed.interpolate({
-        inputRange: [0, 1],
-        outputRange: [0, 1],
-    });
-
-    const priceScale = headerCondensed.interpolate({
-        inputRange: [0, 1],
-        outputRange: [0.8, 1],
-    });
 
     return (
         <View style={styles.header}>
@@ -336,7 +272,7 @@ const TokenHeader: React.FC<{
                 </View>
                 <View style={styles.tokenSymbolContainer}>
                     <Text style={styles.tokenSymbol}>{token.symbol}</Text>
-                    <TouchableOpacity 
+                    <TouchableOpacity
                         style={styles.copyButton}
                         onPress={handleCopyAddress}
                         activeOpacity={0.7}
@@ -360,13 +296,11 @@ const TokenHeader: React.FC<{
                     </TouchableOpacity>
                 </View>
             </View>
-            
+
             {/* Right side content - Star button (normal state) and Price (condensed state) */}
             <View style={styles.starButton}>
-                {/* Price info - visible in condensed state */}
+                {/* Price info - with smooth fade and scale animation */}
                 <Animated.View style={{
-                    opacity: priceOpacity,
-                    transform: [{ scale: priceScale }],
                     position: 'absolute',
                     right: 0,
                     top: 0,
@@ -374,26 +308,28 @@ const TokenHeader: React.FC<{
                     justifyContent: 'center',
                     alignItems: 'flex-end',
                     width: 150,
+                    opacity: priceOpacity,
+                    transform: [{ scale: priceScale }],
                 }}>
-                    <Text style={styles.condensedPrice}>
-                        ${displayPrice?.toFixed(Math.min(5, displayPrice < 1 ? 5 : 2)) || '0.00'}
+                    <Text style={styles.condensedPrice} numberOfLines={1} adjustsFontSizeToFit={true} minimumFontScale={0.8}>
+                        ${displayPrice ? formatPriceWithSubscript(displayPrice) : '0.00'}
                     </Text>
                     <Text style={[
                         styles.condensedPriceChange,
                         { color: priceChangeData.isPositive ? COLORS.brandPrimary : '#FF5252' }
-                    ]} numberOfLines={1} ellipsizeMode="tail">
-                        {priceChangeData.isPositive ? '▲' : '▼'} {priceChangeData.amount} ({priceChangeData.percentage})
+                    ]} numberOfLines={1} adjustsFontSizeToFit={true} minimumFontScale={0.7}>
+                        {priceChangeData.isPositive ? '▲' : '▼'} {priceChangeData.percentage}
                     </Text>
                 </Animated.View>
 
-                {/* Star button - visible in normal state */}
+                {/* Star button - with smooth fade animation */}
                 <Animated.View style={{
-                    opacity: starOpacity,
                     position: 'absolute',
                     right: 0,
                     top: 0,
                     bottom: 0,
                     justifyContent: 'center',
+                    opacity: starOpacity,
                 }}>
                     <TouchableOpacity
                         style={[
@@ -409,7 +345,7 @@ const TokenHeader: React.FC<{
                         hitSlop={{ top: 20, bottom: 20, left: 20, right: 20 }}
                     >
                         <Text style={[
-                            styles.starIcon, 
+                            styles.starIcon,
                             { color: isStarred ? COLORS.neonGreen : COLORS.greyMid }
                         ]}>
                             ★
@@ -420,6 +356,40 @@ const TokenHeader: React.FC<{
         </View>
     );
 });
+
+// Helper function to format price with subscript notation for small values
+const formatPriceWithSubscript = (price: number): string => {
+    if (price >= 0.01) {
+        return price.toLocaleString('en-US', { 
+            minimumFractionDigits: 2, 
+            maximumFractionDigits: price > 1 ? 2 : 4
+        });
+    }
+    
+    if (price > 0 && price < 0.01) {
+        const str = price.toString();
+        const match = str.match(/^0\.0*(\d+)/);
+        if (match) {
+            const decimalPart = str.split('.')[1];
+            if (!decimalPart) return price.toFixed(6);
+            const leadingZeros = decimalPart.match(/^0*/)?.[0]?.length || 0;
+            const significantDigits = match[1];
+            
+            const subscriptMap: { [key: string]: string } = {
+                '0': '₀', '1': '₁', '2': '₂', '3': '₃', '4': '₄',
+                '5': '₅', '6': '₆', '7': '₇', '8': '₈', '9': '₉'
+            };
+            
+            if (leadingZeros > 2) {
+                const subscriptZeros = leadingZeros.toString().split('').map(d => subscriptMap[d]).join('');
+                const displayDigits = significantDigits.substring(0, 4); // Show up to 4 significant digits
+                return `0.0${subscriptZeros}${displayDigits}`;
+            }
+        }
+    }
+    
+    return price.toFixed(6);
+};
 
 const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
     visible,
@@ -460,36 +430,36 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
     // State for star/favorite functionality
     // Get user address for watchlist operations
     const userAddress = useAppSelector((state) => state.auth.address);
-    
+
     // Initialize watchlist hooks
     const { loadWatchlist, toggleWatchlist, loading: watchlistLoading } = useWatchlist(userAddress || undefined);
     const isTokenWatchlisted = useIsTokenWatchlisted(token.address);
-    
+
     // Global toast context
     const { showToast } = useToast();
 
     // Check if user owns this token in portfolio
     const portfolioData = useAppSelector((state) => state.portfolio.heliusData);
     const solBalance = useAppSelector((state) => state.portfolio.solBalance);
-    
+
     const ownsToken = (() => {
         // Check if it's SOL (wrapped SOL address or native SOL)
-        if (token.address === 'So11111111111111111111111111111111111111112' || 
+        if (token.address === 'So11111111111111111111111111111111111111112' ||
             token.symbol === 'SOL') {
             // For SOL, check both native balance and portfolio items
-            return solBalance > 0 || 
-                   (portfolioData.nativeBalance && portfolioData.nativeBalance.lamports > 0) ||
-                   portfolioData.items.some((item) => 
-                       (item.id === token.address || item.symbol === 'SOL') && 
-                       item.token_info?.balance && 
-                       parseFloat(item.token_info.balance) > 0
-                   );
+            return solBalance > 0 ||
+                (portfolioData.nativeBalance && portfolioData.nativeBalance.lamports > 0) ||
+                portfolioData.items.some((item) =>
+                    (item.id === token.address || item.symbol === 'SOL') &&
+                    item.token_info?.balance &&
+                    parseFloat(item.token_info.balance) > 0
+                );
         }
-        
+
         // For other tokens, check portfolio items
-        return portfolioData.items.some((item) => 
-            item.id === token.address && 
-            item.token_info?.balance && 
+        return portfolioData.items.some((item) =>
+            item.id === token.address &&
+            item.token_info?.balance &&
             parseFloat(item.token_info.balance) > 0
         );
     })();
@@ -497,9 +467,9 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
     // Get token balance and USD value for holdings section
     const getTokenHoldings = () => {
         if (!ownsToken) return { balance: 0, balanceString: '0', usdValue: 0 };
-        
+
         // Handle SOL specially
-        if (token.address === 'So11111111111111111111111111111111111111112' || 
+        if (token.address === 'So11111111111111111111111111111111111111112' ||
             token.symbol === 'SOL') {
             const balance = solBalance;
             const usdValue = balance * (displayPrice || token.price || 0);
@@ -509,28 +479,28 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                 usdValue
             };
         }
-        
+
         // Handle other tokens
-        const portfolioItem = portfolioData.items.find((item) => 
-            item.id === token.address && 
-            item.token_info?.balance && 
+        const portfolioItem = portfolioData.items.find((item) =>
+            item.id === token.address &&
+            item.token_info?.balance &&
             parseFloat(item.token_info.balance) > 0
         );
-        
+
         if (portfolioItem && portfolioItem.token_info) {
             const rawBalance = parseFloat(portfolioItem.token_info.balance);
             const decimals = portfolioItem.token_info.decimals || 6;
             const balance = rawBalance / Math.pow(10, decimals);
             const price = portfolioItem.token_info.price_info?.price_per_token || displayPrice || token.price || 0;
             const usdValue = balance * price;
-            
+
             return {
                 balance,
                 balanceString: formatNumber(balance),
                 usdValue
             };
         }
-        
+
         return { balance: 0, balanceString: '0', usdValue: 0 };
     };
 
@@ -547,7 +517,7 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
         // Check various possible metadata structures for social links
         if (metadata) {
             // Check extensions for social links
-            const ext : any = metadata.extensions || {};
+            const ext: any = metadata.extensions || {};
             links.twitter = ext.twitter || ext.twitterUrl || ext.twitter_url || null;
             links.telegram = ext.telegram || ext.telegramUrl || ext.telegram_url || null;
             links.website = ext.website || ext.websiteUrl || ext.website_url || ext.web || null;
@@ -567,13 +537,13 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
     // Get token description from metadata
     const getTokenDescription = () => {
         if (!metadata) return null;
-        
+
         // Check various possible fields for description
-        return metadata.description || 
-               metadata.extensions?.description || 
-               metadata.info?.description ||
-               metadata.about ||
-               null;
+        return metadata.description ||
+            metadata.extensions?.description ||
+            metadata.info?.description ||
+            metadata.about ||
+            null;
     };
 
     const tokenDescription = getTokenDescription();
@@ -779,13 +749,41 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
         setMergedChartData([]);
     }, [selectedTimeframe]);
 
-    // Cleanup on component unmount or when modal becomes invisible
+    // ✅ OPTIMIZED: Comprehensive cleanup on component unmount or when modal becomes invisible
     useEffect(() => {
         if (!visible) {
             setLastLivePrice(null);
             setMergedChartData([]);
+            setHoveredPrice(null);
+            setHoveredTimestamp(null);
+            setIsGraphInteracting(false);
         }
     }, [visible]);
+
+    // ✅ FIX: Component unmount cleanup
+    useEffect(() => {
+        return () => {
+            // Clear all animation values
+            try {
+                chartFadeAnim.removeAllListeners();
+                swapButtonScale.removeAllListeners();
+                scrollY.removeAllListeners();
+                headerCondensed.removeAllListeners();
+                starOpacity.removeAllListeners();
+                priceOpacity.removeAllListeners();
+                priceScale.removeAllListeners();
+                mainPriceOpacity.removeAllListeners();
+            } catch (error) {
+                console.warn('[TokenDetailsSheet] Final cleanup warning:', error);
+            }
+            
+            // Clear any pending chart timer
+            if (chartPrepTimerRef.current) {
+                clearTimeout(chartPrepTimerRef.current);
+                chartPrepTimerRef.current = null;
+            }
+        };
+    }, []);
 
     // Load watchlist when component becomes visible and user is authenticated
     useEffect(() => {
@@ -812,40 +810,142 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
     // Animation values for content transitions (BaseDrawer handles modal animations)
     const chartFadeAnim = useRef(new Animated.Value(0)).current;
     const swapButtonScale = useRef(new Animated.Value(1)).current;
-    
+
     // Animation values for scroll-based header condensing
     const scrollY = useRef(new Animated.Value(0)).current;
     const headerCondensed = useRef(new Animated.Value(0)).current;
 
-    // Handle scroll-based header condensing animation
+    // Fast but smooth transitions for great UX
+    const [isCondensed, setIsCondensed] = useState(false);
+    const starOpacity = useRef(new Animated.Value(1)).current;
+    const priceOpacity = useRef(new Animated.Value(0)).current;
+    const priceScale = useRef(new Animated.Value(0.9)).current;
+    const mainPriceOpacity = useRef(new Animated.Value(1)).current;
+
+    // Listen to headerCondensed changes and trigger fast animations
+    useEffect(() => {
+        const listener = headerCondensed.addListener(({ value }) => {
+            const shouldCondense = value >= 0.5;
+
+            if (shouldCondense !== isCondensed) {
+                setIsCondensed(shouldCondense);
+
+                // Fast, smooth micro-animations (150ms max)
+                if (shouldCondense) {
+                    // Switching to price view
+                    Animated.parallel([
+                        Animated.timing(starOpacity, {
+                            toValue: 0,
+                            duration: 100,
+                            easing: Easing.out(Easing.quad),
+                            useNativeDriver: true,
+                        }),
+                        Animated.timing(priceOpacity, {
+                            toValue: 1,
+                            duration: 150,
+                            easing: Easing.out(Easing.quad),
+                            useNativeDriver: true,
+                        }),
+                        Animated.spring(priceScale, {
+                            toValue: 1,
+                            tension: 300,
+                            friction: 20,
+                            useNativeDriver: true,
+                        }),
+                        Animated.timing(mainPriceOpacity, {
+                            toValue: 0,
+                            duration: 100,
+                            easing: Easing.out(Easing.quad),
+                            useNativeDriver: true,
+                        }),
+                    ]).start();
+                } else {
+                    // Switching to star view
+                    Animated.parallel([
+                        Animated.timing(priceOpacity, {
+                            toValue: 0,
+                            duration: 100,
+                            easing: Easing.in(Easing.quad),
+                            useNativeDriver: true,
+                        }),
+                        Animated.timing(starOpacity, {
+                            toValue: 1,
+                            duration: 150,
+                            easing: Easing.out(Easing.quad),
+                            useNativeDriver: true,
+                        }),
+                        Animated.timing(priceScale, {
+                            toValue: 0.9,
+                            duration: 100,
+                            useNativeDriver: true,
+                        }),
+                        Animated.timing(mainPriceOpacity, {
+                            toValue: 1,
+                            duration: 150,
+                            easing: Easing.out(Easing.quad),
+                            useNativeDriver: true,
+                        }),
+                    ]).start();
+                }
+            }
+        });
+
+        return () => {
+            headerCondensed.removeListener(listener);
+        };
+    }, [headerCondensed, isCondensed]);
+
+    // Handle scroll-based header condensing - made snappy and robust
     const handleScroll = Animated.event(
         [{ nativeEvent: { contentOffset: { y: scrollY } } }],
-        { 
+        {
             useNativeDriver: false,
             listener: (event: any) => {
                 const offsetY = event.nativeEvent.contentOffset.y;
                 const shouldCondense = offsetY > 50; // Start condensing after 50px scroll
-                
-                Animated.timing(headerCondensed, {
-                    toValue: shouldCondense ? 1 : 0,
-                    duration: 60,
-                    useNativeDriver: false,
-                }).start();
+
+                // Instant transition for snappy feel - no gradual animation
+                headerCondensed.setValue(shouldCondense ? 1 : 0);
             }
         }
     );
 
-    // Reset animations when modal closes
+    // ✅ OPTIMIZED: Reset animations when modal closes with proper cleanup
     useEffect(() => {
         if (!visible) {
+            // Reset animation values
             chartFadeAnim.setValue(0);
             swapButtonScale.setValue(1);
             scrollY.setValue(0);
             headerCondensed.setValue(0);
+            setIsCondensed(false);
+            
+            // Reset header animation values
+            starOpacity.setValue(1);
+            priceOpacity.setValue(0);
+            priceScale.setValue(0.9);
+            mainPriceOpacity.setValue(1);
+            
+            // Reset component state
             setIsChartReady(false);
             setShowSimpleSkeleton(true);
+            
+            // ✅ FIX: Clean up animation listeners when closing
+            try {
+                chartFadeAnim.removeAllListeners();
+                swapButtonScale.removeAllListeners();
+                scrollY.removeAllListeners();
+                headerCondensed.removeAllListeners();
+                starOpacity.removeAllListeners();
+                priceOpacity.removeAllListeners();
+                priceScale.removeAllListeners();
+                mainPriceOpacity.removeAllListeners();
+            } catch (error) {
+                // Animations may have already been cleaned up
+                console.warn('[TokenDetailsSheet] Animation cleanup warning:', error);
+            }
         }
-    }, [visible]);
+    }, [visible, chartFadeAnim, swapButtonScale, scrollY, headerCondensed, starOpacity, priceOpacity, priceScale, mainPriceOpacity]);
 
 
     // Handle price hover from graph
@@ -886,7 +986,9 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
 
 
 
-    // Performance optimized chart loading - load chart after drawer animation
+    // ✅ OPTIMIZED: Performance optimized chart loading with proper cleanup
+    const chartPrepTimerRef = useRef<NodeJS.Timeout | null>(null);
+    
     useEffect(() => {
         if (!visible) return;
 
@@ -895,7 +997,7 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
         setIsChartReady(false);
 
         // Phase 2: After BaseDrawer animation (350ms), prepare chart
-        const chartPrepTimer = setTimeout(() => {
+        chartPrepTimerRef.current = setTimeout(() => {
             setShowSimpleSkeleton(false);
             setIsChartReady(true);
 
@@ -905,10 +1007,17 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                 duration: 200,
                 useNativeDriver: true,
             }).start();
+            
+            chartPrepTimerRef.current = null;
         }, 350);
 
-        return () => clearTimeout(chartPrepTimer);
-    }, [visible]);
+        return () => {
+            if (chartPrepTimerRef.current) {
+                clearTimeout(chartPrepTimerRef.current);
+                chartPrepTimerRef.current = null;
+            }
+        };
+    }, [visible, chartFadeAnim]);
 
     // Handle loading states after chart is ready
     useEffect(() => {
@@ -952,7 +1061,7 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
 
         // Toggle watchlist state
         const action = await toggleWatchlist(token.address, isTokenWatchlisted);
-        
+
         // Only show toast for errors, not for successful add/remove operations
         if (!action) {
             showToast('Failed to update watchlist', true, false);
@@ -1035,12 +1144,16 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                     headerCondensed={headerCondensed}
                     displayPrice={displayPrice}
                     priceChangeData={priceChangeData}
+                    isCondensed={isCondensed}
+                    starOpacity={starOpacity}
+                    priceOpacity={priceOpacity}
+                    priceScale={priceScale}
                 />
             </View>
 
             <ScrollView
                 style={{ flex: 1 }}
-                contentContainerStyle={{ 
+                contentContainerStyle={{
                     paddingTop: 80, // Space for sticky header
                     paddingBottom: 100 // Extra padding for fixed buttons
                 }}
@@ -1050,21 +1163,10 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                 onScroll={handleScroll}
                 scrollEventThrottle={16}
             >
-                {/* Price Information - Hidden when header is condensed */}
+                {/* Price Information - Fades out smoothly when header is condensed */}
                 <Animated.View style={[
                     styles.priceContainer,
-                    {
-                        opacity: headerCondensed.interpolate({
-                            inputRange: [0, 1],
-                            outputRange: [1, 0],
-                        }),
-                        transform: [{
-                            translateY: headerCondensed.interpolate({
-                                inputRange: [0, 1],
-                                outputRange: [0, -20],
-                            })
-                        }]
-                    }
+                    { opacity: mainPriceOpacity }
                 ]}>
                     <AnimatedPrice
                         value={displayPrice}
@@ -1200,7 +1302,10 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                                 <Text style={styles.tokenInfoLabel}>Market Cap</Text>
                             </View>
                             <Text style={styles.tokenInfoValue}>
-                                ${formatNumber(realtimeData?.marketCap || tokenOverview?.market_cap || tokenOverview?.marketCap)}
+                                {(() => {
+                                    const marketCap = realtimeData?.marketCap || tokenOverview?.market_cap || tokenOverview?.marketCap;
+                                    return marketCap && marketCap > 0 ? `$${formatNumber(marketCap)}` : '$--';
+                                })()}
                             </Text>
                         </View>
 
@@ -1211,7 +1316,10 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                                 <Text style={styles.tokenInfoLabel}>Volume (24h)</Text>
                             </View>
                             <Text style={styles.tokenInfoValue}>
-                                ${formatNumber(tradeData?.volume_24h || tokenOverview?.volume_24h || tokenOverview?.volume24h)}
+                                {(() => {
+                                    const volume = tradeData?.volume_24h || tokenOverview?.volume_24h || tokenOverview?.volume24h;
+                                    return volume && volume > 0 ? `$${formatNumber(volume)}` : '$--';
+                                })()}
                             </Text>
                         </View>
 
@@ -1222,7 +1330,10 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                                 <Text style={styles.tokenInfoLabel}>Liquidity</Text>
                             </View>
                             <Text style={styles.tokenInfoValue}>
-                                ${formatNumber(realtimeData?.liquidity || tokenOverview?.liquidity || tradeData?.liquidity)}
+                                {(() => {
+                                    const liquidity = realtimeData?.liquidity || tokenOverview?.liquidity || tradeData?.liquidity;
+                                    return liquidity && liquidity > 0 ? `$${formatNumber(liquidity)}` : '$--';
+                                })()}
                             </Text>
                         </View>
 
@@ -1238,7 +1349,7 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                                         riskReport?.totalHolders ||
                                         tokenOverview?.holder_count ||
                                         tokenOverview?.holderCount;
-                                    return count ? count.toLocaleString() : 'N/A';
+                                    return count && count > 0 ? count.toLocaleString() : '--';
                                 })()}
                             </Text>
                         </View>
@@ -1250,8 +1361,10 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                                 <Text style={styles.tokenInfoLabel}>Circulating Supply</Text>
                             </View>
                             <Text style={styles.tokenInfoValue}>
-                                {formatNumber(tokenOverview?.supply?.circulating ||
-                                    tokenOverview?.circulatingSupply)}
+                                {(() => {
+                                    const supply = tokenOverview?.supply?.circulating || tokenOverview?.circulatingSupply;
+                                    return supply && supply > 0 ? formatNumber(supply) : '--';
+                                })()}
                             </Text>
                         </View>
                     </View>
@@ -1317,7 +1430,7 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                 {(tokenDescription || hasSocialLinks || true) && (
                     <View style={styles.aboutTokenSection}>
                         <Text style={styles.aboutTokenTitle}>{t('tokenDetails.aboutToken', { defaultValue: 'About Token' })}</Text>
-                        
+
                         {/* Token Description */}
                         {tokenDescription && (
                             <View style={styles.tokenDescriptionContainer}>
@@ -1332,7 +1445,7 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                             {/* Top row: Twitter, Website, Telegram */}
                             <View style={styles.socialLinksTopRow}>
                                 {socialLinks.twitter && (
-                                    <TouchableOpacity 
+                                    <TouchableOpacity
                                         style={styles.socialLinkButton}
                                         onPress={() => handleSocialLinkPress(socialLinks.twitter!)}
                                         activeOpacity={0.8}
@@ -1342,7 +1455,7 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                                     </TouchableOpacity>
                                 )}
                                 {socialLinks.website && (
-                                    <TouchableOpacity 
+                                    <TouchableOpacity
                                         style={styles.socialLinkButton}
                                         onPress={() => handleSocialLinkPress(socialLinks.website!)}
                                         activeOpacity={0.8}
@@ -1352,7 +1465,7 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                                     </TouchableOpacity>
                                 )}
                                 {socialLinks.telegram && (
-                                    <TouchableOpacity 
+                                    <TouchableOpacity
                                         style={styles.socialLinkButton}
                                         onPress={() => handleSocialLinkPress(socialLinks.telegram!)}
                                         activeOpacity={0.8}
@@ -1362,9 +1475,9 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                                     </TouchableOpacity>
                                 )}
                             </View>
-                            
+
                             {/* Bottom row: Explorer (full width) */}
-                            <TouchableOpacity 
+                            <TouchableOpacity
                                 style={styles.explorerButton}
                                 onPress={handleExplorerPress}
                                 activeOpacity={0.8}
@@ -1376,21 +1489,21 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                     </View>
                 )}
             </ScrollView>
-            
+
             {/* Fixed Bottom Buttons */}
             <View style={styles.fixedBottomSection}>
                 {ownsToken ? (
                     // Show both Sell and Buy buttons when user owns the token
                     <View style={styles.twoButtonContainer}>
-                        <TouchableOpacity 
-                            style={[styles.sellButton, styles.bottomButton]} 
+                        <TouchableOpacity
+                            style={[styles.sellButton, styles.bottomButton]}
                             onPress={handleSellPress}
                             activeOpacity={0.8}
                         >
                             <Text style={styles.sellButtonText}>Sell</Text>
                         </TouchableOpacity>
-                        <TouchableOpacity 
-                            style={[styles.buyButton, styles.bottomButton]} 
+                        <TouchableOpacity
+                            style={[styles.buyButton, styles.bottomButton]}
                             onPress={handleBuyPress}
                             activeOpacity={0.8}
                         >
@@ -1399,8 +1512,8 @@ const TokenDetailsSheet: React.FC<TokenDetailsSheetProps> = ({
                     </View>
                 ) : (
                     // Show single Buy Token button when user doesn't own the token
-                    <TouchableOpacity 
-                        style={[styles.buyTokenButton, styles.bottomButton]} 
+                    <TouchableOpacity
+                        style={[styles.buyTokenButton, styles.bottomButton]}
                         onPress={handleBuyPress}
                         activeOpacity={0.8}
                     >
