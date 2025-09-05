@@ -40,7 +40,7 @@ function BrowserScreen() {
   const { wallet, connected, address, signTransaction, signMessage, sendTransaction } = useWallet();
   const auth = useAuth();
 
-  const initialUrl = route.params?.uri || 'https://jup.ag';
+  const initialUrl = route.params?.uri || 'https://plutomobile.app/';
   const [currentUrl, setCurrentUrl] = useState(initialUrl);
   const [inputUrl, setInputUrl] = useState(initialUrl);
   const [canGoBack, setCanGoBack] = useState(false);

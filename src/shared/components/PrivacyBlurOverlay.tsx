@@ -98,6 +98,7 @@ const PrivacyBlurOverlay: React.FC<PrivacyBlurOverlayProps> = ({
 
   // ✅ SAFETY: Auto-dismiss timeout to prevent stuck overlays
   const autoHideTimeout = useRef<NodeJS.Timeout | null>(null);
+  const stuckOverlayCheckInterval = useRef<NodeJS.Timeout | null>(null);
 
   const isLoggedIn = useSelector((state: RootState) => state.auth.isLoggedIn);
 
@@ -119,41 +120,55 @@ const PrivacyBlurOverlay: React.FC<PrivacyBlurOverlayProps> = ({
   // App state integration for better inactive/active handling
   useEffect(() => {
     const handleAppStateChange = (nextAppState: string) => {
-      // If app becomes active, check if we need to force-hide
+      console.log(`PrivacyBlur: AppState changed to ${nextAppState}, visible=${visible}, internalVisible=${internalVisible}, animationState=${animationState}`);
+      
+      // If app becomes active after being inactive, add extra delay to ensure proper state sync
       if (nextAppState === 'active') {
-        // CRITICAL FIX: If app becomes active and we're not supposed to be visible,
-        // force hide the overlay regardless of current state
-        if (!visible && (internalVisible || animationState !== 'idle')) {
-          // Clear all timeouts
-          if (animationTimeout.current) {
-            clearTimeout(animationTimeout.current);
-            animationTimeout.current = null;
+        // Use a longer timeout after long inactivity to let native side settle
+        const settleTimeout = setTimeout(() => {
+          // CRITICAL FIX: If app becomes active and we're not supposed to be visible,
+          // force hide the overlay regardless of current state
+          if (!visible && (internalVisible || animationState !== 'idle')) {
+            console.log('PrivacyBlur: Force hiding stuck overlay on app active');
+            // Clear all timeouts
+            if (animationTimeout.current) {
+              clearTimeout(animationTimeout.current);
+              animationTimeout.current = null;
+            }
+            if (stateChangeTimeout.current) {
+              clearTimeout(stateChangeTimeout.current);
+              stateChangeTimeout.current = null;
+            }
+            if (autoHideTimeout.current) {
+              clearTimeout(autoHideTimeout.current);
+              autoHideTimeout.current = null;
+            }
+            
+            // Force immediate hide with native driver reset
+            overlayOpacity.setValue(0);
+            blurIntensity.setValue(0);
+            setInternalVisible(false);
+            setAnimationState('idle');
           }
-          if (stateChangeTimeout.current) {
-            clearTimeout(stateChangeTimeout.current);
-            stateChangeTimeout.current = null;
+          // If we should be visible but aren't, force show
+          else if (visible && (!internalVisible || animationState === 'hiding')) {
+            console.log('PrivacyBlur: Force showing missing overlay on app active');
+            // Clear all timeouts
+            if (animationTimeout.current) {
+              clearTimeout(animationTimeout.current);
+              animationTimeout.current = null;
+            }
+            
+            // Force immediate show
+            overlayOpacity.setValue(1);
+            blurIntensity.setValue(20);
+            setInternalVisible(true);
+            setAnimationState('idle');
           }
-          
-          // Force immediate hide
-          overlayOpacity.setValue(0);
-          blurIntensity.setValue(0);
-          setInternalVisible(false);
-          setAnimationState('idle');
-        }
-        // If we should be visible but aren't, force show
-        else if (visible && (!internalVisible || animationState === 'hiding')) {
-          // Clear all timeouts
-          if (animationTimeout.current) {
-            clearTimeout(animationTimeout.current);
-            animationTimeout.current = null;
-          }
-          
-          // Force immediate show
-          overlayOpacity.setValue(1);
-          blurIntensity.setValue(20);
-          setInternalVisible(true);
-          setAnimationState('idle');
-        }
+        }, 150); // Longer delay to let native animations settle
+        
+        // Clean up settle timeout on unmount
+        return () => clearTimeout(settleTimeout);
       }
     };
 
@@ -161,10 +176,68 @@ const PrivacyBlurOverlay: React.FC<PrivacyBlurOverlayProps> = ({
     return () => subscription?.remove();
   }, [visible, internalVisible, animationState]);
 
+  // ✅ SAFETY: Periodic check for stuck overlays while app is active
+  useEffect(() => {
+    const startStuckOverlayCheck = () => {
+      if (stuckOverlayCheckInterval.current) {
+        clearInterval(stuckOverlayCheckInterval.current);
+      }
+      
+      stuckOverlayCheckInterval.current = setInterval(() => {
+        const currentAppState = AppState.currentState;
+        if (currentAppState === 'active') {
+          // If we're supposed to be hidden but are still visible, force hide
+          if (!visible && internalVisible) {
+            console.log('PrivacyBlur: Periodic check detected stuck overlay, force hiding');
+            overlayOpacity.setValue(0);
+            blurIntensity.setValue(0);
+            setInternalVisible(false);
+            setAnimationState('idle');
+          }
+          // If we're supposed to be visible but aren't, force show
+          else if (visible && !internalVisible && animationState === 'idle') {
+            console.log('PrivacyBlur: Periodic check detected missing overlay, force showing');
+            overlayOpacity.setValue(1);
+            blurIntensity.setValue(20);
+            setInternalVisible(true);
+            setAnimationState('idle');
+          }
+        }
+      }, 1000); // Check every 1 second when app is active
+    };
+
+    const stopStuckOverlayCheck = () => {
+      if (stuckOverlayCheckInterval.current) {
+        clearInterval(stuckOverlayCheckInterval.current);
+        stuckOverlayCheckInterval.current = null;
+      }
+    };
+
+    const handleAppStateForCheck = (nextAppState: string) => {
+      if (nextAppState === 'active') {
+        startStuckOverlayCheck();
+      } else {
+        stopStuckOverlayCheck();
+      }
+    };
+
+    // Start/stop based on current state
+    if (AppState.currentState === 'active') {
+      startStuckOverlayCheck();
+    }
+
+    const subscription = AppState.addEventListener('change', handleAppStateForCheck);
+    
+    return () => {
+      subscription?.remove();
+      stopStuckOverlayCheck();
+    };
+  }, [visible, internalVisible, animationState]);
+
   // ✅ CLEANUP: Clear timeouts and animation listeners on unmount
   useEffect(() => {
     return () => {
-      // Clear all timeouts
+      // Clear all timeouts and intervals
       if (autoHideTimeout.current) {
         clearTimeout(autoHideTimeout.current);
         autoHideTimeout.current = null;
@@ -176,6 +249,10 @@ const PrivacyBlurOverlay: React.FC<PrivacyBlurOverlayProps> = ({
       if (stateChangeTimeout.current) {
         clearTimeout(stateChangeTimeout.current);
         stateChangeTimeout.current = null;
+      }
+      if (stuckOverlayCheckInterval.current) {
+        clearInterval(stuckOverlayCheckInterval.current);
+        stuckOverlayCheckInterval.current = null;
       }
 
       // ✅ FIX: Remove animation listeners to prevent memory leaks

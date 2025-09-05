@@ -78,20 +78,11 @@ const UserInviteCodeScreen: React.FC = () => {
   }, [fetchUserCodes]);
 
   const handleShareCode = useCallback(async (codeToShare: string) => {
-    const shareMessage = `The most degen way to trade on Solana is finally here — gated, private, and only for those with an invite.
+    const shareMessage = `i've been using pluto to trade perps & memes on solana, here's an invite code just for you:
 
-💸 With PlutoPerps, you can:
-Trade with insane leverage and Multiply your gains (or losses 👀)
+${codeToShare}
 
-🎟️ Your invite code:
-
-**${codeToShare}**
-
-🔗 Download via TestFlight:
-
-https://testflight.apple.com/join/WgWYHQB9
-
-Only works once — be quick before someone else apes in.🙈`;
+download and apply on the app (one-time use only): https://testflight.apple.com/join/WgWYHQB9`;
     
     try {
       await Share.share({
