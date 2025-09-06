@@ -75,7 +75,7 @@ const ExportWalletDrawer: React.FC<ExportWalletDrawerProps> = ({
 
             <WebView
               source={{
-                uri: 'https://privy-export.netlify.app/',
+                uri: 'https://export.plutomobile.app/',
               }}
               userAgent="Mozilla/5.0 (Mobile; rv:1.0) Gecko/1.0 Firefox/1.0"
               style={styles.webView}

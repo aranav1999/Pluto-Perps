@@ -364,7 +364,7 @@ export const styles = StyleSheet.create({
         bottom: 0,
         left: 0,
         right: 0,
-        height: '80%',
+        height: '70%',
         backgroundColor: COLORS.drawerBg,
         borderTopLeftRadius: 24,
         borderTopRightRadius: 24,
