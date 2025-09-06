@@ -2405,7 +2405,7 @@ export class DriftService {
    * Get user positions/trades from Drift Data API
    * This fetches filled trades/positions history rather than pending orders
    */
-  public async getUserPositionsFromApi(): Promise<any> {
+  public async getUserPositionsFromApi(pageToken?: string): Promise<any> {
     try {
       // Check if user account exists before attempting to fetch positions
       const userExists = await this.hasUserAccount();
@@ -2414,7 +2414,13 @@ export class DriftService {
       }
 
       const accountId = this.getUser().userAccountPublicKey;
-      const url = `${DATA_API_URL}/user/${accountId}/positions`;
+      let url = `${DATA_API_URL}/user/${accountId}/positions`;
+      
+      // Add pagination token if provided
+      if (pageToken) {
+        url += `?page=${encodeURIComponent(pageToken)}`;
+      }
+      
       console.log(`🌐 Positions API URL: ${url}`);
       const response = await axios.get(url);
       return response.data;

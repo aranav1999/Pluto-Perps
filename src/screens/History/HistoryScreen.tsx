@@ -253,6 +253,11 @@ export default function HistoryScreen() {
   const [perpOrders, setPerpOrders] = useState<any[]>([]);
   const [perpLoading, setPerpLoading] = useState(false);
   const [perpError, setPerpError] = useState<string | null>(null);
+  
+  // Pagination state for perp positions
+  const [perpLoadingMore, setPerpLoadingMore] = useState(false);
+  const [perpHasMore, setPerpHasMore] = useState(false);
+  const [perpNextPageToken, setPerpNextPageToken] = useState<string | undefined>(undefined);
 
   // State for drift account transactions (deposits/withdrawals)
   const [driftTransactions, setDriftTransactions] = useState<any[]>([]);
@@ -310,11 +315,14 @@ export default function HistoryScreen() {
 
 
   // --- Data Fetching for Perp Positions/Trades ---
-  const fetchPerpOrders = useCallback(async () => {
+  const fetchPerpOrders = useCallback(async (isLoadMore: boolean = false) => {
     console.log('🔍 HistoryScreen: fetchPerpOrders called', {
       walletAddress: walletAddress?.substring(0, 8),
       isDriftServiceReady,
-      isDriftInitializing
+      isDriftInitializing,
+      isLoadMore,
+      hasMore: perpHasMore,
+      nextPageToken: perpNextPageToken ? perpNextPageToken.substring(0, 20) + '...' : 'none'
     });
 
     const activeDriftService = getActiveDriftService();
@@ -328,9 +336,25 @@ export default function HistoryScreen() {
       return;
     }
 
+    // For load more, check if we have more data to load
+    if (isLoadMore && !perpHasMore) {
+      console.log('⏭️ HistoryScreen: No more perp data to load');
+      return;
+    }
+
     console.log('🚀 HistoryScreen: Starting perp orders fetch...');
-    setPerpLoading(true);
+    
+    // Set appropriate loading state
+    if (isLoadMore) {
+      setPerpLoadingMore(true);
+    } else {
+      setPerpLoading(true);
+      setPerpOrders([]); // Clear existing data for fresh fetch
+      setPerpNextPageToken(undefined); // Reset pagination
+    }
+    
     setPerpError(null);
+    
     try {
       // Check if user account exists on-chain first
       const userExists = await activeDriftService.hasUserAccount();
@@ -342,26 +366,53 @@ export default function HistoryScreen() {
         console.log('⚠️ HistoryScreen: No drift account found');
         return;
       }
-      // Use the new positions API to get trade history
-      const positionsData = await activeDriftService.getUserPositionsFromApi();
+      
+      // Use pagination token for load more, or undefined for initial fetch
+      const pageToken = isLoadMore ? perpNextPageToken : undefined;
+      console.log('📄 HistoryScreen: Using page token:', pageToken ? pageToken.substring(0, 20) + '...' : 'none');
+      
+      // Use the updated positions API with pagination support
+      const positionsData = await activeDriftService.getUserPositionsFromApi(pageToken);
       console.log('📊 HistoryScreen: Received positions data:', {
         hasData: !!positionsData,
         isSuccess: positionsData?.success,
-        recordsCount: positionsData?.records?.length || 0
+        recordsCount: positionsData?.records?.length || 0,
+        hasNextPage: !!positionsData?.meta?.nextPage
       });
 
       // Parse the positions array from response
-      let allPositions = [];
+      let newPositions = [];
       if (positionsData && positionsData.success && Array.isArray(positionsData.records)) {
-        allPositions = positionsData.records;
+        newPositions = positionsData.records;
       } else if (positionsData && Array.isArray(positionsData)) {
-        allPositions = positionsData;
+        newPositions = positionsData;
       } else {
-        allPositions = [];
+        newPositions = [];
       }
 
-      console.log('✅ HistoryScreen: Successfully parsed positions:', allPositions.length);
-      setPerpOrders(allPositions);
+      console.log('✅ HistoryScreen: Successfully parsed positions:', newPositions.length);
+      
+      // Update positions based on load more or fresh fetch
+      if (isLoadMore) {
+        // Append new data to existing data
+        setPerpOrders(prev => [...prev, ...newPositions]);
+      } else {
+        // Replace with fresh data
+        setPerpOrders(newPositions);
+      }
+      
+      // Update pagination state
+      const hasNextPage = !!(positionsData?.meta?.nextPage);
+      const nextPageToken = positionsData?.meta?.nextPage;
+      
+      setPerpHasMore(hasNextPage);
+      setPerpNextPageToken(nextPageToken);
+      
+      console.log('📄 HistoryScreen: Updated pagination state:', {
+        hasMore: hasNextPage,
+        nextPageToken: nextPageToken ? nextPageToken.substring(0, 20) + '...' : 'none'
+      });
+      
     } catch (e: any) {
       console.error('❌ HistoryScreen: Error fetching Drift perp positions:', e);
       console.error('❌ Error details:', {
@@ -370,12 +421,38 @@ export default function HistoryScreen() {
         name: e.name
       });
       setPerpError(e.message || 'Failed to fetch perp trade history');
-      setPerpOrders([]);
+      
+      if (!isLoadMore) {
+        setPerpOrders([]);
+      }
     } finally {
-      setPerpLoading(false);
+      if (isLoadMore) {
+        setPerpLoadingMore(false);
+      } else {
+        setPerpLoading(false);
+      }
       console.log('🔄 HistoryScreen: Perp orders fetch completed');
     }
-  }, [walletAddress, getActiveDriftService, isDriftServiceReady]);
+  }, [walletAddress, getActiveDriftService, isDriftServiceReady, perpHasMore, perpNextPageToken]);
+
+  // Load more perp positions function
+  const loadMorePerps = useCallback(async () => {
+    console.log('🔍 HistoryScreen: loadMorePerps called', {
+      walletAddress: walletAddress?.substring(0, 8),
+      hasMore: perpHasMore,
+      loadingMore: perpLoadingMore,
+      loading: perpLoading
+    });
+
+    // Don't load more if there's no more data, already loading more, or initial loading
+    if (!perpHasMore || perpLoadingMore || perpLoading) {
+      console.log('🛑 HistoryScreen: Skipping loadMorePerps - hasMore:', perpHasMore, 'loadingMore:', perpLoadingMore, 'loading:', perpLoading);
+      return;
+    }
+
+    console.log('✅ HistoryScreen: Proceeding with perp pagination request');
+    await fetchPerpOrders(true); // true = isLoadMore
+  }, [perpHasMore, perpLoadingMore, perpLoading, fetchPerpOrders]);
 
   // --- Data Fetching for Drift Account Transactions (Deposits/Withdrawals) ---
   const fetchDriftTransactions = useCallback(async () => {
@@ -463,7 +540,7 @@ export default function HistoryScreen() {
     // Only fetch drift data when service is ready and not initializing
     if (isDriftServiceReady && !isDriftInitializing) {
       console.log('🚀 HistoryScreen: Fetching drift data...');
-      fetchPerpOrders();
+      fetchPerpOrders(false); // false = initial fetch, not load more
       
       // Only fetch drift transactions if we have accountId
       if (accountId) {
@@ -484,7 +561,7 @@ export default function HistoryScreen() {
       
       // Fetch perp orders and drift transactions if drift service is ready
       if (isDriftServiceReady) {
-        const promises = [fetchPerpOrders()];
+        const promises = [fetchPerpOrders(false)]; // false = fresh fetch, not load more
         
         // Only add drift transactions fetch if we have accountId
         if (accountId) {
@@ -834,7 +911,7 @@ export default function HistoryScreen() {
 
         // Refresh perp data after account creation
         setTimeout(() => {
-          fetchPerpOrders();
+          fetchPerpOrders(false); // false = fresh fetch
         }, 1000);
 
         return true;
@@ -878,7 +955,7 @@ export default function HistoryScreen() {
 
         // Refresh perp data after deposit
         setTimeout(() => {
-          fetchPerpOrders();
+          fetchPerpOrders(false); // false = fresh fetch
         }, 1000);
 
         return true;
@@ -1056,13 +1133,13 @@ export default function HistoryScreen() {
         externalRefreshing={refreshing}
         onExternalRefresh={onRefresh}
         filterTab="Perps"
-        onLoadMore={loadMore}
-        hasMore={hasMore}
-        loadingMore={loadingMore}
+        onLoadMore={loadMorePerps} // Use perp-specific load more function
+        hasMore={perpHasMore} // Use perp-specific hasMore state
+        loadingMore={perpLoadingMore} // Use perp-specific loadingMore state
         myActions={[]}
       />
     );
-  }, [shouldShowSkeleton, activeTab, shouldShowPerpsInitializationSkeleton, perpActions, loading, isDriftInitializing, error, walletAddress, refreshing, onRefresh, loadMore, hasMore, loadingMore, isDriftServiceReady]);
+  }, [shouldShowSkeleton, activeTab, shouldShowPerpsInitializationSkeleton, perpActions, loading, isDriftInitializing, error, walletAddress, refreshing, onRefresh, loadMorePerps, perpHasMore, perpLoadingMore, isDriftServiceReady]);
 
   return (
     <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>

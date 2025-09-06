@@ -1148,14 +1148,15 @@ const ActionsPage: React.FC<ActionsPageProps> = ({
       return;
     }
     
-    // Only load more for wallet tab with valid conditions
-    if (filterTab === 'Wallet' && hasMore && !loadingMore && currentActionsCount > 0) {
+    // Load more for both wallet and perps tabs with valid conditions
+    if ((filterTab === 'Wallet' || filterTab === 'Perps') && hasMore && !loadingMore && currentActionsCount > 0) {
       console.log('ActionsPage: Triggering infinite scroll load more');
       lastLoadMoreRef.current = now;
       handleLoadMore();
     } else {
       console.log('🚫 ActionsPage: Skipping load more', {
         isWalletTab: filterTab === 'Wallet',
+        isPerpsTab: filterTab === 'Perps',
         hasMore,
         loadingMore,
         hasActions: currentActionsCount > 0
@@ -1269,8 +1270,8 @@ const ActionsPage: React.FC<ActionsPageProps> = ({
 
   // Footer component for load more with shimmers
   const renderFooter = () => {
-    // Only show footer for Wallet tab
-    if (filterTab !== 'Wallet') return null;
+    // Show footer for both Wallet and Perps tabs
+    if (filterTab !== 'Wallet' && filterTab !== 'Perps') return null;
 
     // Show shimmers only when actively loading more AND we have existing data
     const shouldShowShimmers = loadingMore && finalActions && finalActions.length > 0;
