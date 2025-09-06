@@ -373,7 +373,7 @@ export const styles = StyleSheet.create({
         shadowOffset: { width: 0, height: -4 },
         shadowOpacity: 0.3,
         shadowRadius: 12,
-        paddingTop: Platform.OS === 'ios' ? 24 : 20, // Account for safe area
+        paddingTop: Platform.OS === 'ios' ? 12 : 8, // Account for safe area
     },
     dragHandle: {
         width: 36,
@@ -381,7 +381,7 @@ export const styles = StyleSheet.create({
         backgroundColor: COLORS.greyMid,
         borderRadius: 2,
         alignSelf: 'center',
-        marginBottom: 12,
+        marginBottom: 8,
         opacity: 0.4,
     },
     exportHeader: {
@@ -412,6 +412,7 @@ export const styles = StyleSheet.create({
         flex: 1,
         backgroundColor: COLORS.drawerBg,
         position: 'relative',
+        paddingBottom: Platform.OS === 'ios' ? 34 : 20, // Account for safe area at bottom
     },
     webView: {
         flex: 1,
