@@ -922,15 +922,34 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
       }, 1500); // Reduced to 1.5s for better visibility
 
       try {
-        // Get the active drift service
+        // Get the active drift service with detailed validation
         const activeDriftService = unifiedDriftManager.getDriftService();
+        console.log('🔍 Account creation - DriftService availability:', {
+          driftService: !!activeDriftService,
+          isReady: unifiedDriftManager.isReady(),
+          status: unifiedDriftManager.getStatus()
+        });
+        
         if (!activeDriftService) {
-          throw new Error('Trading service not available. Please try again.');
+          throw new Error('Trading service not available. Please wait for initialization to complete and try again.');
         }
 
-        // Set up callback for automatic coordination completion
+        // Verify the service is properly initialized
+        const driftClient = activeDriftService.getDriftClient();
+        if (!driftClient) {
+          throw new Error('Trading client not ready. Please try again in a few seconds.');
+        }
+
+        console.log('✅ DriftService validated for account creation');
+
+        // Ensure lifecycle handlers are set up before account creation
+        console.log('🔄 Ensuring lifecycle handlers are configured...');
+        unifiedDriftManager.ensureLifecycleHandlers();
+
+        // Set up callback for automatic coordination completion with timeout
         const coordinationPromise = new Promise<boolean>((resolve, reject) => {
           const callback = (success: boolean, error?: any) => {
+            console.log('🔄 Account creation coordination callback triggered:', { success, error });
             unifiedDriftManager.removeAccountCreationCallback(callback);
             if (success) {
               resolve(true);
@@ -938,7 +957,25 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
               reject(error || new Error('Account creation coordination failed'));
             }
           };
+          
+          // Add timeout for coordination (30 seconds)
+          const timeoutId = setTimeout(() => {
+            console.warn('⚠️ Account creation coordination timeout after 30 seconds');
+            unifiedDriftManager.removeAccountCreationCallback(callback);
+            reject(new Error('Account creation coordination timeout. Your account may have been created but setup is incomplete. Please refresh the app.'));
+          }, 30000);
+          
+          console.log('🔄 Setting up account creation coordination callback...');
           unifiedDriftManager.setAccountCreationCallback(callback);
+          
+          // Clear timeout if callback is triggered
+          const originalCallback = callback;
+          const wrappedCallback = (success: boolean, error?: any) => {
+            clearTimeout(timeoutId);
+            originalCallback(success, error);
+          };
+          unifiedDriftManager.removeAccountCreationCallback(callback);
+          unifiedDriftManager.setAccountCreationCallback(wrappedCallback);
         });
 
         // Create the account using drift service (this will trigger automatic coordination)

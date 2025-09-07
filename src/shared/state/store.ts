@@ -25,6 +25,7 @@ import perpsPositionsReducer from './perpsPositions/reducer';
 import walletCustomizationReducer from './walletCustomization/reducer';
 import driftServiceReducer from './driftService/reducer';
 import driftServicePersistentReducer from './driftServicePersistent/reducer';
+import driftInitializationReducer from './driftInitialization/reducer';
 import atomicTransactionsReducer from './atomicTransactions/reducer';
 import accountCacheReducer from './accountCache/reducer';
 import watchlistReducer from './watchlist/reducer';
@@ -40,7 +41,7 @@ const persistConfig = {
   key: 'root',
   storage: AsyncStorage,
   whitelist: ['auth', 'transaction', 'portfolioHiddenTokens', 'walletCustomization', 'watchlist', 'quickBuy', 'driftServicePersistent'], // Only persist specific reducers
-  blacklist: ['portfolio', 'tokenDetails', 'profile', 'transactionHistory', 'launchedTokens', 'searchTokens', 'perpsPositions', 'driftService', 'atomicTransactions', 'accountCache'], // These will not be persisted
+  blacklist: ['portfolio', 'tokenDetails', 'profile', 'transactionHistory', 'launchedTokens', 'searchTokens', 'perpsPositions', 'driftService', 'driftInitialization', 'atomicTransactions', 'accountCache'], // These will not be persisted
 };
 
 const rootReducer = combineReducers({
@@ -57,6 +58,7 @@ const rootReducer = combineReducers({
   walletCustomization: walletCustomizationReducer,
   driftService: driftServiceReducer,
   driftServicePersistent: driftServicePersistentReducer,
+  driftInitialization: driftInitializationReducer,
   atomicTransactions: atomicTransactionsReducer,
   accountCache: accountCacheReducer,
   watchlist: watchlistReducer,

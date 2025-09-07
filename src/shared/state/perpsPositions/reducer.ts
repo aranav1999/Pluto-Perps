@@ -35,6 +35,7 @@ import {
 } from './types';
 import { PositionClosingState } from './pollingTypes';
 import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
+import { syncAccountStatusAfterPositionsFetch } from '@/shared/services/accountStatusManager';
 import { RootState } from '../store';
 import { getBaseSymbolByMarketIndex } from '@/shared/config/markets';
 import {
@@ -121,10 +122,15 @@ export const fetchUserPositions = createAsyncThunk(
       const isCriticalSource = source === 'initial';
       if (!forceRefresh && !isCriticalSource && positionsState.lastFetched[walletAddress]) {
         if (isCacheValid(positionsState.lastFetched[walletAddress])) {
+          const cachedHasUserAccount = positionsState.hasUserAccount[walletAddress] || false;
+          
+          // ✅ SYNC: Ensure account status is synchronized (cached result)
+          syncAccountStatusAfterPositionsFetch(walletAddress, cachedHasUserAccount, false);
+          
           return {
             walletAddress,
             positions: positionsState.positions[walletAddress] || [],
-            hasUserAccount: positionsState.hasUserAccount[walletAddress] || false,
+            hasUserAccount: cachedHasUserAccount,
             fromCache: true,
           };
         }
@@ -141,6 +147,9 @@ export const fetchUserPositions = createAsyncThunk(
           )
         ]);
       } catch (error) {
+        // ✅ SYNC: Ensure account status is synchronized (timeout case)
+        syncAccountStatusAfterPositionsFetch(walletAddress, false, false);
+        
         return {
           walletAddress,
           positions: [],
@@ -150,6 +159,9 @@ export const fetchUserPositions = createAsyncThunk(
       }
 
       if (!driftService) {
+        // ✅ SYNC: Ensure account status is synchronized (no drift service)
+        syncAccountStatusAfterPositionsFetch(walletAddress, false, false);
+        
         return {
           walletAddress,
           positions: [],
@@ -198,6 +210,9 @@ export const fetchUserPositions = createAsyncThunk(
       }
       
       if (!hasUserAccount) {
+        // ✅ SYNC: Ensure account status is synchronized (account verification failed)
+        syncAccountStatusAfterPositionsFetch(walletAddress, false, false);
+        
         return {
           walletAddress,
           positions: [],
@@ -216,6 +231,9 @@ export const fetchUserPositions = createAsyncThunk(
         // Double-check that the user actually exists before calling methods on it
         const userExists = await user.exists();
         if (!userExists) {
+          // ✅ SYNC: Ensure account status is synchronized (user doesn't exist)
+          syncAccountStatusAfterPositionsFetch(walletAddress, false, false);
+          
           return {
             walletAddress,
             positions: [],
@@ -231,6 +249,9 @@ export const fetchUserPositions = createAsyncThunk(
         // Check if this is the "DriftClient has no user" error
         const errorMessage = error instanceof Error ? error.message : String(error);
         if (errorMessage.includes('DriftClient has no user') || errorMessage.includes('user account')) {
+          // ✅ SYNC: Ensure account status is synchronized (no user account error)
+          syncAccountStatusAfterPositionsFetch(walletAddress, false, false);
+          
           return {
             walletAddress,
             positions: [],
@@ -474,6 +495,11 @@ export const fetchUserPositions = createAsyncThunk(
         return true;
       });
 
+      // ✅ CRITICAL FIX: Sync account status across all Redux slices
+      // This prevents the "Account Connection Issue" screen by ensuring
+      // perpsPositions and driftService slices stay synchronized
+      syncAccountStatusAfterPositionsFetch(walletAddress, true, false);
+      
       return {
         walletAddress,
         positions: validPositions,

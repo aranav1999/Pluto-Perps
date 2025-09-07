@@ -1,7 +1,4 @@
 // ✅ PERFORMANCE: Use lazy imports to avoid circular dependencies
-import type { UnifiedDriftManager } from './unifiedDriftManager';
-import type { Store } from '@reduxjs/toolkit';
-
 /**
  * DriftBackgroundInitializer - Handles drift initialization in the background
  * This ensures drift initializes immediately without blocking the UI
@@ -144,12 +141,32 @@ class DriftBackgroundInitializer {
             } catch (error) {
               console.error('❌ Background drift initialization failed:', error);
               
-              // ✅ FIX: Update Redux state to error so UI can show proper error message
+              // ✅ ENHANCED: Comprehensive error handling with recovery integration
               try {
                 const { store } = require('@/shared/state/store');
                 const { setServiceStatus } = require('@/shared/state/driftService/reducer');
+                const { setPerpBalanceLoading } = require('@/shared/state/portfolio/reducer');
+                
+                // Clear loading states and set error status
                 store.dispatch(setServiceStatus('error'));
+                store.dispatch(setPerpBalanceLoading(false));
+                
                 console.log('🔄 Updated drift service status to error for UI handling');
+                
+                // ✅ ENHANCED: Schedule recovery check for persistent errors
+                setTimeout(async () => {
+                  try {
+                    const { driftRecoveryService } = require('./driftRecoveryService');
+                    const healthCheck = await driftRecoveryService.performHealthCheck(walletAddress);
+                    
+                    if (!healthCheck.isHealthy && healthCheck.criticalIssues.length > 0) {
+                      console.log('🚨 Critical issues detected after initialization failure, recovery may be needed');
+                    }
+                  } catch (healthCheckError) {
+                    console.warn('⚠️ Post-failure health check failed:', healthCheckError);
+                  }
+                }, 2000);
+                
               } catch (reduxError) {
                 console.warn('⚠️ Failed to update drift service status:', reduxError);
               }

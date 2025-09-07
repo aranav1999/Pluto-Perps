@@ -1237,6 +1237,166 @@ export class DriftService {
     }
   }
 
+  /**
+   * ✅ CRITICAL FIX: Fresh account verification that bypasses all caches
+   * Used after account recovery to ensure we get the true account state
+   */
+  public async performFreshAccountVerification(subAccountId: number): Promise<boolean> {
+    if (!this.isInitialized) {
+      console.warn('⚠️ performFreshAccountVerification: DriftService not initialized');
+      return false;
+    }
+
+    const walletAddress = this.standardWallet.publicKey;
+    console.log(`🔍 Performing FRESH account verification for ${walletAddress}_${subAccountId} (bypassing all caches)`);
+
+    try {
+      // Strategy 1: Direct SDK verification with user.exists()
+      const hasUserInMap = this.driftClient.hasUser(subAccountId);
+      if (hasUserInMap) {
+        try {
+          const specificUser = this.driftClient.getUser(subAccountId);
+          const exists = await specificUser.exists();
+          if (exists) {
+            console.log(`✅ Fresh verification via SDK: account ${subAccountId} exists`);
+            return true;
+          }
+          console.log(`ℹ️ Fresh verification via SDK: account ${subAccountId} does not exist`);
+        } catch (error) {
+          console.warn(`⚠️ Fresh SDK verification failed for ${subAccountId}:`, error);
+        }
+      }
+
+      // Strategy 2: Direct RPC verification (most authoritative)
+      try {
+        const userAccountPubkey = await this.driftClient.getUserAccountPublicKey(subAccountId);
+        const accountInfo = await this.connection.getAccountInfo(userAccountPubkey);
+        
+        if (accountInfo !== null) {
+          console.log(`✅ Fresh verification via RPC: account ${subAccountId} exists on blockchain`);
+          
+          // If account exists but user not in map, try to load it
+          if (!hasUserInMap) {
+            try {
+              await this.driftClient.addUser(subAccountId);
+              console.log(`✅ Loaded user ${subAccountId} into DriftClient map`);
+            } catch (loadError) {
+              console.warn(`⚠️ Account exists but failed to load user ${subAccountId}:`, loadError);
+            }
+          }
+          
+          return true;
+        }
+        
+        console.log(`ℹ️ Fresh verification via RPC: account ${subAccountId} does not exist on blockchain`);
+      } catch (rpcError) {
+        console.warn(`⚠️ Fresh RPC verification failed for ${subAccountId}:`, rpcError);
+      }
+
+      // Strategy 3: Fresh discovery verification
+      try {
+        const existingSubAccounts = await this.discoverExistingSubAccounts();
+        const accountExists = existingSubAccounts.includes(subAccountId);
+        
+        if (accountExists) {
+          console.log(`✅ Fresh verification via discovery: account ${subAccountId} found in subaccounts`);
+          return true;
+        }
+        
+        console.log(`ℹ️ Fresh verification via discovery: account ${subAccountId} not found`);
+      } catch (discoveryError) {
+        console.warn(`⚠️ Fresh discovery verification failed for ${subAccountId}:`, discoveryError);
+      }
+
+      console.log(`❌ Fresh verification complete: account ${subAccountId} does not exist`);
+      return false;
+
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : String(error);
+      console.error(`❌ Fresh account verification failed for ${walletAddress}_${subAccountId}:`, errorMessage);
+      return false;
+    }
+  }
+
+  /**
+   * ✅ CRITICAL FIX: Fresh account discovery that bypasses all caches
+   * Used for deletion validation to ensure we find accounts that exist
+   */
+  public async performFreshAccountDiscovery(): Promise<number[]> {
+    if (!this.isInitialized) {
+      console.warn('⚠️ performFreshAccountDiscovery: DriftService not initialized');
+      return [];
+    }
+
+    const walletAddress = this.standardWallet.publicKey;
+    console.log(`🔍 Performing FRESH account discovery for ${walletAddress} (bypassing all caches)`);
+
+    const existingSubAccounts: number[] = [];
+
+    try {
+      // Strategy 1: Direct RPC scan of common subaccounts (most reliable)
+      console.log('🔍 Fresh discovery: Scanning subaccounts 0-9 via direct RPC...');
+      for (let i = 0; i <= 9; i++) {
+        try {
+          const userAccountPubkey = await this.driftClient.getUserAccountPublicKey(i);
+          const accountInfo = await this.connection.getAccountInfo(userAccountPubkey);
+          
+          if (accountInfo !== null) {
+            existingSubAccounts.push(i);
+            console.log(`✅ Fresh discovery: Found account on subaccount ${i}`);
+            
+            // Also ensure it's loaded in the DriftClient if needed
+            if (!this.driftClient.hasUser(i)) {
+              try {
+                await this.driftClient.addUser(i);
+                console.log(`✅ Loaded user ${i} into DriftClient map`);
+              } catch (loadError) {
+                console.warn(`⚠️ Account exists but failed to load user ${i}:`, loadError);
+              }
+            }
+          }
+        } catch (error) {
+          // This subaccount doesn't exist, continue scanning
+          continue;
+        }
+      }
+
+      // Strategy 2: Try SDK method as backup
+      if (existingSubAccounts.length === 0) {
+        console.log('🔍 Fresh discovery: No accounts found in RPC scan, trying SDK method...');
+        try {
+          const totalAccounts = await this.getNextSubAccountId().catch(() => 0);
+          
+          for (let i = 0; i < Math.min(totalAccounts + 1, 10); i++) {
+            try {
+              // Check if user exists in DriftClient map
+              if (this.driftClient.hasUser(i)) {
+                const user = this.driftClient.getUser(i);
+                const exists = await user.exists();
+                if (exists) {
+                  existingSubAccounts.push(i);
+                  console.log(`✅ Fresh discovery via SDK: Found account on subaccount ${i}`);
+                }
+              }
+            } catch (error) {
+              continue;
+            }
+          }
+        } catch (error) {
+          console.warn('⚠️ SDK discovery method also failed:', error);
+        }
+      }
+
+      console.log(`✅ Fresh discovery complete: Found ${existingSubAccounts.length} accounts: [${existingSubAccounts.join(', ')}]`);
+      return existingSubAccounts;
+
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : String(error);
+      console.error(`❌ Fresh account discovery failed for ${walletAddress}:`, errorMessage);
+      return [];
+    }
+  }
+
   // ✅ MIGRATION: Cache management moved to Redux state
   // Use this.cacheService.invalidateVerification(), invalidateWallet(), etc.
 
@@ -3471,13 +3631,16 @@ export class DriftService {
 
     console.log(`🗑️ Attempting to delete subaccount ${subAccountToDelete}...`);
 
-    // ✅ ENHANCED SAFETY CHECK 1: Validate target subaccount exists and provide helpful suggestions
+    // ✅ CRITICAL FIX: Use fresh account discovery for deletion validation
     try {
-      console.log('🔍 Validating target subaccount exists...');
-      const { hasAccount, availableSubAccounts } = await this.hasAnyUserAccount();
+      console.log('🔍 Validating target subaccount exists with fresh discovery...');
+      
+      // Use fresh discovery that bypasses all caches
+      const availableSubAccounts = await this.performFreshAccountDiscovery();
 
-      if (!hasAccount) {
-        throw new Error('No user accounts found on any subaccount. Nothing to delete.');
+      if (availableSubAccounts.length === 0) {
+        console.warn('⚠️ Fresh discovery found no accounts - this may indicate the account was already deleted or server records are stale');
+        throw new Error('No user accounts found on any subaccount. Nothing to delete. This may indicate the account was already deleted or server records need to be updated.');
       }
 
       if (!availableSubAccounts.includes(subAccountToDelete)) {
@@ -3488,7 +3651,7 @@ export class DriftService {
         );
       }
 
-      console.log(`✅ Target subaccount ${subAccountToDelete} validated successfully`);
+      console.log(`✅ Target subaccount ${subAccountToDelete} validated successfully via fresh discovery`);
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error);
       throw new Error(`Failed to validate target subaccount: ${errorMessage}`);
