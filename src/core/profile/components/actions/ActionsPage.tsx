@@ -280,7 +280,7 @@ function getDisplayAmount(action: Action): {
   // Check enriched data first (preferred)
   if (action.enrichedData) {
     const { direction } = action.enrichedData;
-    color = direction === 'IN' ? COLORS.brandPrimary :
+    color = direction === 'IN' ? COLORS.neonGreen :
       direction === 'OUT' ? COLORS.neonRed : COLORS.white;
 
     if (action.enrichedType === 'SWAP') {
@@ -567,8 +567,8 @@ const ActionItem: React.FC<{
 
   // Direction prefix (not for grouped transactions)
   const direction = action.enrichedData?.direction;
-  const directionPrefix = !isGroupedTransaction && direction === 'IN' ? '+ ' :
-    !isGroupedTransaction && direction === 'OUT' ? '- ' : '';
+  const directionPrefix = !isGroupedTransaction && direction === 'IN' ? '+' :
+    !isGroupedTransaction && direction === 'OUT' ? '-' : '';
 
   // Special handling for drift account transactions (deposits/withdrawals)
   const isDriftTransaction = !!(action as any).drift_transaction_data;

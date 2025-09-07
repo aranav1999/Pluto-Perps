@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { View, Text, TouchableOpacity, Image, ActivityIndicator, Animated } from 'react-native';
+import { View, Text, TouchableOpacity, Image, ActivityIndicator, Animated, Easing } from 'react-native';
 import TokenImage from '@/shared/components/TokenImage';
 import { LinearGradient } from 'expo-linear-gradient';
 import { BlurView } from 'expo-blur';
@@ -126,6 +126,9 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
   // ✅ SIMPLIFIED: Local state only for UI feedback during API call
   const [isApiCallInProgress, setIsApiCallInProgress] = useState(false);
 
+  // Animation state for loading gradient
+  const animationValue = useRef(new Animated.Value(0)).current;
+
   // ✅ NEW: Extract optimistic state
   const isOptimistic = position.isOptimistic || false;
   const orderStatus = position.orderStatus;
@@ -141,57 +144,48 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
     ].includes(positionClosingState.state)) ||
     (!isNewlyOpenedPosition && !!closingStatus);
 
+
+    const isOptimisticBeingConfirmed = isOptimistic && (
+      orderStatus === 'filling' ||
+      orderStatus === 'processing' ||
+      orderStatus === 'confirmed'
+    );
+
+  // Animation for loading gradient
+  const isShowingLoadingGradient = isPositionClosing || isOptimisticBeingConfirmed || (isOptimistic && orderStatus === 'placing');
+  
+  useEffect(() => {
+    if (isShowingLoadingGradient) {
+      const startAnimation = () => {
+        animationValue.setValue(0);
+        Animated.loop(
+          Animated.sequence([
+            // Expand from center to both sides with smooth easing
+            Animated.timing(animationValue, {
+              toValue: 1,
+              duration: 1200, // Slightly longer for more elegance
+              easing: Easing.out(Easing.cubic), // Smooth deceleration
+              useNativeDriver: true,
+            }),
+            // Contract back to center with gentle easing
+            Animated.timing(animationValue, {
+              toValue: 0,
+              duration: 1000, // Balanced timing
+              easing: Easing.in(Easing.cubic), // Smooth acceleration
+              useNativeDriver: true,
+            }),
+          ])
+        ).start();
+      };
+      startAnimation();
+    } else {
+      animationValue.stopAnimation();
+    }
+  }, [isShowingLoadingGradient, animationValue]);
+
   // ✅ NEW: Check if this is an optimistic position that's being confirmed/merged
-  const isOptimisticBeingConfirmed = isOptimistic && (
-    orderStatus === 'filling' ||
-    orderStatus === 'processing' ||
-    orderStatus === 'confirmed'
-  );
 
-  // ✅ ENHANCED: Get appropriate status text including optimistic confirmation states and transaction confirmation
-  const getStatusText = (): string => {
-    if (isOptimistic) {
-      switch (position.orderStatus) {
-        case 'placing': return 'Placing Order...';
-        case 'filling': return 'Confirming Order...';
-        case 'processing': return 'Merging Position...';
-        case 'confirmed': return 'Position Confirmed';
-        default: return 'Order Pending';
-      }
-    }
 
-    // ✅ FIXED: Check if this is a newly opened position that shouldn't show closing status
-    // A position is considered "newly opened" if it's not optimistic and doesn't have a positionClosingState
-    const isNewlyOpenedPosition = !isOptimistic && !positionClosingState;
-
-    // ✅ ENHANCED: Better status messages for position closing with Swift API
-    if (!isNewlyOpenedPosition && closingStatus) {
-      switch (closingStatus) {
-        case 'closing': return 'Closing via Swift...';
-        case 'processing': return 'Processing Close...';
-        case 'finalizing': return 'Finalizing Close...';
-        // case 'updating': return 'Position Closed - Tap to Refresh';
-        default: return 'Processing...';
-      }
-    }
-
-    if (positionClosingState) {
-      switch (positionClosingState.state) {
-        case PositionClosingState.INITIATING: return 'Initiating Close...';
-        case PositionClosingState.PENDING: return 'Processing Close...';
-        case PositionClosingState.CONFIRMING: return 'Finalizing Close...';
-        default: return 'Processing...';
-      }
-    }
-
-    // Show different status during API call to indicate Swift API processing
-    if (isApiCallInProgress) {
-      return 'Closing Position...';
-    }
-
-    // ✅ FIXED: For newly opened positions, show "Close Position" instead of "Closing..."
-    return isNewlyOpenedPosition ? 'Close Position' : 'Closing...';
-  };
 
   // ✅ REMOVED: Complex PnL modal handling - now handled by PositionPollingManager
   // ✅ REMOVED: Complex state management - simplified to trigger-only
@@ -366,6 +360,7 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
   // Get static token image URL based on market symbol
   const tokenImageUri = getTokenImageUrl(position.market);
 
+
   return (
     <TouchableOpacity
       style={[styles.perpPositionCard, isLast && { marginBottom: 0 }]}
@@ -374,6 +369,56 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
       activeOpacity={0.8}
     >
       <BlurView intensity={10} style={styles.buttonBlurView} />
+      
+      {/* Animated neon green loading gradient indicator at top border */}
+      {isShowingLoadingGradient && (
+        <View style={{
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          right: 0,
+          height: 1.5,
+          zIndex: 2,
+          borderTopLeftRadius: 12,
+          borderTopRightRadius: 12,
+          overflow: 'hidden'
+        }}>
+          <Animated.View
+            style={{
+              height: '100%',
+              width: '100%',
+              borderRadius: 0.75, // Subtle rounding for the line itself
+              transform: [{
+                scaleX: animationValue.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [0, 1],
+                })
+              }],
+              // Subtle glow effect for premium feel
+              shadowColor: '#00bfff',
+              shadowOffset: { width: 0, height: 0 },
+              shadowOpacity: animationValue.interpolate({
+                inputRange: [0, 1],
+                outputRange: [0, 0.3],
+              }),
+              shadowRadius: 2,
+              elevation: 2
+            }}
+          >
+            <LinearGradient
+              colors={['#00bfff00', '#00bfff', '#00bfff00']} // Neon blue gradient to match theme
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 0 }}
+              style={{
+                flex: 1,
+                borderRadius: 0.75,
+                opacity: 0.75 // Slightly higher for better visibility with thinner line
+              }}
+            />
+          </Animated.View>
+        </View>
+      )}
+      
       <LinearGradient
         colors={gradientColors}
         start={{ x: 0, y: 0 }}
@@ -415,50 +460,26 @@ export const PerpPositionCard: React.FC<PerpPositionCardProps> = ({
             </View>
           </View>
 
-          {/* Close Position Button */}
-          <View style={styles.perpCloseButton}>
-            {/* ✅ ENHANCED: Show different states for optimistic positions */}
-            {isOptimistic && orderStatus === 'placing' ? (
-              // Initial placement - show shimmer
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                <Shimmer width={20} height={20} borderRadius={10} />
-                <Shimmer width={80} height={16} borderRadius={8} />
-              </View>
-            ) : isOptimistic && isOptimisticBeingConfirmed ? (
-              // Position is being confirmed/merged - show loading with status
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                {/* <ActivityIndicator size="small" color={COLORS.brandPrimary} /> */}
-                <Text style={styles.perpCloseButtonText}>
-                  {getStatusText()}
-                </Text>
-              </View>
-            ) : (
-              // Normal position or confirmed optimistic position - show close button
+          {/* Close Position Button - Hidden during loading states */}
+          {!isPositionClosing && !isOptimisticBeingConfirmed && !(isOptimistic && orderStatus === 'placing') && (
+            <View style={styles.perpCloseButton}>
               <TouchableOpacity
-                style={[
-                  { flex: 1, justifyContent: 'center', alignItems: 'center' },
-                  (isPositionClosing || isOptimisticBeingConfirmed) && { opacity: 0.7 }
-                ]}
+                style={{
+                  flex: 1,
+                  justifyContent: 'center',
+                  alignItems: 'center'
+                }}
                 onPress={(e) => {
                   e?.stopPropagation();
                   handleClosePosition();
                 }}
-                disabled={isPositionClosing || isOptimisticBeingConfirmed}
                 hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                 activeOpacity={0.6}
               >
-                {isPositionClosing ? (
-                  <Shimmer
-                    width={80}
-                    height={16}
-                    style={{ borderRadius: 4 }}
-                  />
-                ) : (
-                  <Text style={styles.perpCloseButtonText}>Close Position</Text>
-                )}
+                <Text style={styles.perpCloseButtonText}>Close Position</Text>
               </TouchableOpacity>
-            )}
-          </View>
+            </View>
+          )}
         </View>
 
         {/* Position Details Grid */}
