@@ -23,6 +23,8 @@ import { PanGestureHandler } from 'react-native-gesture-handler';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Icons from '@/assets/svgs';
 import COLORS from '@/assets/colors';
+import { useToast } from '../../contexts/ToastContext';
+import MultiToastManager from '../MultiToastManager';
 import { BaseDrawerProps, DrawerHeaderProps } from './types/DrawerTypes';
 import { useDrawerAnimations } from './hooks/useDrawerAnimations';
 import { useDrawerGestures } from './hooks/useDrawerGestures';
@@ -67,6 +69,8 @@ export const BaseDrawer: React.FC<BaseDrawerProps> = ({
     avoidKeyboard = false,
     springConfig,
 }) => {
+    // Get toast state for rendering toasts inside the modal
+    const { toasts, removeToast } = useToast();
     // Generate unique ID for this drawer instance
     const drawerIdRef = useRef(`drawer-${Date.now()}-${Math.random()}`);
     const { registerDrawer, unregisterDrawer } = useDrawerContext();
@@ -194,6 +198,12 @@ export const BaseDrawer: React.FC<BaseDrawerProps> = ({
                         </View>
                     </Animated.View>
                 </PanGestureHandler>
+
+                {/* Toast notifications rendered inside modal to appear above drawer */}
+                <MultiToastManager
+                    toasts={toasts}
+                    onRemoveToast={removeToast}
+                />
             </Animated.View>
         </Modal>
     );

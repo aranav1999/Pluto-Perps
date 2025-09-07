@@ -48,9 +48,9 @@ export const ClaimFeesDrawer: React.FC<ClaimFeesDrawerProps> = ({
     const totalEarned = snapshot?.totalEarned ?? 0;
     
     // Determine the drawer state
-    const hasNeitherClaimedNorUnclaimed = claimed === 0 && unclaimed === 0;
-    const hasUnclaimedFees = unclaimed > 0;
-    const hasOnlyClaimedFees = claimed > 0 && unclaimed === 0;
+    const hasNeitherClaimedNorUnclaimed = claimed === 0 && unclaimed <= 0.001; // Allow for small precision errors
+    const hasUnclaimedFees = unclaimed > 0.001; // More than 0.001 SOL to be claimable
+    const hasOnlyClaimedFees = claimed > 0 && unclaimed <= 0.001;
     return (
         <BaseDrawer
             visible={visible}
@@ -116,10 +116,17 @@ export const ClaimFeesDrawer: React.FC<ClaimFeesDrawerProps> = ({
                             </View>
                         </TouchableOpacity>
                     ) : (
-                        /* State 3: Only claimed fees - grey disabled button */
-                        <View style={[styles.claimCta, styles.claimCtaDisabled]}>
-                            <Text style={styles.claimCtaDisabledText}>Fees has been claimed</Text>
-                        </View>
+                        /* State 3: Only claimed fees - grey disabled button with informative message */
+                        <>
+                            <View style={styles.infoCard}>
+                                <Text style={styles.infoText}>
+                                    There's no unclaimed fees left. You'll get more fees whenever there are volume on your token.
+                                </Text>
+                            </View>
+                            <View style={[styles.claimCta, styles.claimCtaDisabled]}>
+                                <Text style={styles.claimCtaDisabledText}>No Claimable Fees</Text>
+                            </View>
+                        </>
                     )}
 
                     <Text style={styles.disclaimer}>All rewards are generated from claimable trading fees, while LP is locked forever.</Text>
@@ -211,6 +218,19 @@ const styles = StyleSheet.create({
     },
     noticeText: {
         color: COLORS.textHint,
+    },
+    infoCard: {
+        backgroundColor: COLORS.lightBackground,
+        borderRadius: 14,
+        paddingHorizontal: 16,
+        paddingVertical: 14,
+        marginTop: 16,
+        marginHorizontal: 8,
+    },
+    infoText: {
+        color: COLORS.textHint,
+        textAlign: 'center',
+        lineHeight: 20,
     },
 });
 
