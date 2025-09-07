@@ -348,6 +348,28 @@ const styles = StyleSheet.create({
     borderRadius: 50,
     // Small trail segments
   },
+  
+  // Clear State Button styles
+  clearStateButton: {
+    position: 'absolute',
+    bottom: 20,
+    right: 20,
+    backgroundColor: 'rgba(255, 59, 48, 0.1)', // Light red background
+    borderWidth: 1,
+    borderColor: 'rgba(255, 59, 48, 0.3)', // Red border
+    borderRadius: 16,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    opacity: 0.7,
+    zIndex: 10,
+  },
+  clearStateButtonText: {
+    fontFamily: TYPOGRAPHY.fontFamily,
+    fontSize: TYPOGRAPHY.size.xs,
+    fontWeight: '500',
+    color: 'rgba(255, 59, 48, 0.8)', // Red text
+    letterSpacing: TYPOGRAPHY.letterSpacing,
+  },
 });
 
 export default styles;

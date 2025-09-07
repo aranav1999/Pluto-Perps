@@ -8,6 +8,7 @@ import { deletePrivyUser } from '../services/privyDeleteUser';
 import { useDrift } from '@/modules/wallet-providers/hooks/useDriftClient';
 import { useAppDispatch } from '@/shared/hooks/useReduxHooks';
 import { startAccountDeletion, endAccountDeletion, deletePerpsAccount } from '@/shared/state/driftService/reducer';
+import { clearAllReduxState } from '@/shared/utils/clearReduxState';
 
 const DRAG_THRESHOLD = 150;
 
@@ -297,46 +298,55 @@ export const useDrawerHandlers = (
     }
 
     try {
-      console.log(`Attempting to delete user with DID: ${user.id}`);
+      console.log(`🗑️ Starting wallet deletion process for user DID: ${user.id}`);
       
       // Show loading alert
-      const loadingAlert = Alert.alert(
+      Alert.alert(
         'Deleting Wallet',
         'Please wait while we delete your wallet...',
         [],
         { cancelable: false }
       );
 
+      // Step 1: Delete user from Privy servers first (before clearing local state)
+      console.log('🌐 Deleting user from Privy servers...');
       const result = await deletePrivyUser(user.id);
 
-      if (result.success) {
-        console.log('User deletion successful');
-        
-        Alert.alert(
-          'Wallet Deleted',
-          'Your wallet has been successfully deleted. You will now be logged out.',
-          [
-            {
-              text: 'OK',
-              onPress: () => {
-                // Close the main drawer and logout
-                onClose();
-                onLogout();
-              },
-            },
-          ],
-          { cancelable: false }
-        );
-      } else {
+      if (!result.success) {
         console.error('User deletion failed:', result.error);
         Alert.alert(
           'Deletion Failed',
           result.error || 'Failed to delete wallet. Please try again.',
           [{ text: 'OK' }]
         );
+        return;
       }
+
+      console.log('✅ User deletion from Privy servers successful');
+
+      // Step 2: Clear all local state (Redux + AsyncStorage)
+      console.log('🧹 Starting comprehensive local state clearing...');
+      await clearAllReduxState();
+      console.log('✅ Local state cleared successfully');
+
+      // Step 3: Call logout to handle Privy SDK cleanup and navigation
+      console.log('🔄 Performing logout and navigation...');
+      onLogout();
+      
+      // Close the main drawer
+      onClose();
+      
+      console.log('✅ Wallet deletion process completed successfully');
+      
+      Alert.alert(
+        'Wallet Deleted',
+        'Your wallet has been successfully deleted. You have been logged out.',
+        [{ text: 'OK' }],
+        { cancelable: false }
+      );
+
     } catch (error: any) {
-      console.error('Error deleting wallet:', error);
+      console.error('❌ Error during wallet deletion process:', error);
       Alert.alert(
         'Deletion Failed',
         'An unexpected error occurred. Please try again.',

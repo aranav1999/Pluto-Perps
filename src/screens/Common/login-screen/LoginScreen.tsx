@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Animated, Text, Alert, Platform, Image } from 'react-native';
+import { View, Animated, Text, Alert, Platform, Image, TouchableOpacity } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import Constants from 'expo-constants';
 import * as Application from 'expo-application';
@@ -20,6 +20,7 @@ import { useAnalytics } from '@/shared/services/analyticsService';
 import { createOrGetUser } from '@/shared/services/userService';
 import referralService from '@/modules/referral/services/referralService';
 import { dataPrefetchService } from '@/shared/services/dataPrefetchService';
+import { clearAllReduxState } from '@/shared/utils/clearReduxState';
 
 const SERVER_BASE_URL = SERVER_URL || 'http://localhost:3000';
 
@@ -325,6 +326,59 @@ export default function LoginScreen() {
     });
   };
 
+  // Clear all Redux state (including persisted state)
+  const handleClearReduxState = () => {
+    Alert.alert(
+      'Clear App State',
+      'This will completely reset the app state, including all saved data. This action cannot be undone. Are you sure?',
+      [
+        {
+          text: 'Cancel',
+          style: 'cancel',
+        },
+        {
+          text: 'Clear All',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              console.log('[LoginScreen] User confirmed state clear');
+              await clearAllReduxState();
+              
+              // Track the state clear event
+              analytics.trackEvent('app_state_cleared', {
+                screen: 'LoginScreen',
+                timestamp: Date.now(),
+              });
+              
+              Alert.alert(
+                'State Cleared',
+                'All app state has been cleared. The app will restart.',
+                [{ text: 'OK' }]
+              );
+              
+              // Force app restart by reloading
+              if (Platform.OS === 'ios') {
+                // On iOS, we can't easily restart the app, so just show success
+                console.log('[LoginScreen] State cleared on iOS');
+              } else {
+                // On Android, we can try to restart
+                console.log('[LoginScreen] State cleared on Android');
+              }
+              
+            } catch (error) {
+              console.error('[LoginScreen] Error clearing state:', error);
+              Alert.alert(
+                'Error',
+                'Failed to clear app state. Please try again.',
+                [{ text: 'OK' }]
+              );
+            }
+          },
+        },
+      ]
+    );
+  };
+
   const renderAuthComponent = () => {
     switch (authConfig.provider) {
       case 'privy':
@@ -368,6 +422,15 @@ export default function LoginScreen() {
           {' '}and{' '}
           <Text style={styles.linkText}>Privacy Policy</Text>
         </Text>
+
+        {/* Clear State Button - Small and unobtrusive */}
+        {/* <TouchableOpacity 
+          style={styles.clearStateButton}
+          onPress={handleClearReduxState}
+          activeOpacity={0.7}
+        >
+          <Text style={styles.clearStateButtonText}>Clear App State</Text>
+        </TouchableOpacity> */}
 
       </View>
     </View>

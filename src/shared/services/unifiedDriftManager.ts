@@ -120,6 +120,9 @@ class UnifiedDriftManager {
   // ✅ NEW: Account creation coordination
   private accountCreationCallbacks: Set<(success: boolean, error?: any) => void> = new Set();
   
+  // ✅ NEW: Initialization completion coordination
+  private initializationCallbacks: Set<(success: boolean, payload?: any) => void> = new Set();
+  
   // ✅ NEW: Enhanced error tracking and recovery
   private lastCriticalError: string | null = null;
   private initializationFailureCount = 0;
@@ -443,15 +446,33 @@ class UnifiedDriftManager {
           this.initializationFailureCount = 0; // Reset failure count on success
       this.isInitializing = false;
           
+          const hasUserAccount = await this.driftService?.hasUserAccount() ?? false;
+          const hasSwiftAccount = await this.driftService?.hasSwiftAccount() ?? false;
+          
           store.dispatch(completeInitialization({
             success: true,
             totalDuration: totalTime,
             type: 'warm_start',
             accountState: {
-              hasUserAccount: await this.driftService?.hasUserAccount() ?? false,
-              hasSwiftAccount: await this.driftService?.hasSwiftAccount() ?? false,
+              hasUserAccount,
+              hasSwiftAccount,
             },
           }));
+          
+          // ✅ COORDINATION FIX: Notify initialization callbacks for warm start completion (main flow)
+          const warmStartMainPayload = {
+            walletAddress,
+            hasUserAccount,
+            hasSwiftAccount,
+          };
+
+          this.initializationCallbacks.forEach(callback => {
+            try {
+              callback(true, warmStartMainPayload);
+            } catch (error) {
+              console.error('❌ Warm start main flow callback error:', error);
+            }
+          });
           
       return;
         }
@@ -574,6 +595,21 @@ class UnifiedDriftManager {
       }));
       
       console.log(`Drift warm start completed in ${totalTime.toFixed(0)}ms`);
+      
+      // ✅ COORDINATION FIX: Notify initialization callbacks for warm start completion
+      const warmStartPayload = {
+        walletAddress,
+        hasUserAccount: this.persistentState.accounts.hasUserAccount,
+        hasSwiftAccount: this.persistentState.accounts.hasSwiftAccount,
+      };
+
+      this.initializationCallbacks.forEach(callback => {
+        try {
+          callback(true, warmStartPayload);
+        } catch (error) {
+          console.error('❌ Warm start callback error:', error);
+        }
+      });
       
       // Schedule background enhancements
       setTimeout(() => {
@@ -1012,14 +1048,25 @@ class UnifiedDriftManager {
       // ✅ FINAL STEP: Complete
       this.updateInitializationProgress('complete', 100, 'Initialization complete!');
       
-      // ✅ OPTIMIZATION 4: Batched state update for final initialization
+      // ✅ COORDINATION FIX: Notify initialization callbacks instead of direct Redux dispatch
+      const initializationPayload = {
+        walletAddress,
+        hasUserAccount,
+        hasSwiftAccount,
+      };
+
+      // Notify all registered initialization callbacks
+      this.initializationCallbacks.forEach(callback => {
+        try {
+          callback(true, initializationPayload);
+        } catch (error) {
+          console.error('❌ Initialization callback error:', error);
+        }
+      });
+
+      // Keep minimal direct state updates for backward compatibility
       batch(() => {
-        store.dispatch(setDriftServiceReady(true));
-        store.dispatch(forceSetReady(true));
-        store.dispatch(updateUserAccountStatus({
-          hasUserAccount,
-          hasSwiftAccount,
-        }));
+        store.dispatch(setDriftServiceReady(true)); // For perpsPositions slice
       });
       
       console.log('✅ UnifiedDriftManager: Full drift initialization completed successfully');
@@ -2007,6 +2054,20 @@ class UnifiedDriftManager {
    */
   public removeAccountCreationCallback(callback: (success: boolean, error?: any) => void): void {
     this.accountCreationCallbacks.delete(callback);
+  }
+
+  /**
+   * ✅ NEW: Set callback for initialization completion notification
+   */
+  public setInitializationCallback(callback: (success: boolean, payload?: any) => void): void {
+    this.initializationCallbacks.add(callback);
+  }
+
+  /**
+   * ✅ NEW: Remove initialization completion callback
+   */
+  public removeInitializationCallback(callback: (success: boolean, payload?: any) => void): void {
+    this.initializationCallbacks.delete(callback);
   }
 
   /**

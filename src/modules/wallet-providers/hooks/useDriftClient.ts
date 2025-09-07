@@ -40,6 +40,27 @@ export const useDrift = () => {
     }
   }, [driftServiceInfo.isReady]);
 
+  // ✅ COORDINATION FIX: Register initialization completion callback
+  useEffect(() => {
+    if (!address || driftServiceInfo.isReady) return;
+
+    const initializationCallback = (success: boolean, payload?: any) => {
+      if (success && payload) {
+        console.log('📊 useDrift: Initialization completed via callback, updating Redux state');
+        // Proper Redux action dispatch instead of direct state manipulation
+        dispatch(initializeDriftService.fulfilled(payload, '', { walletAddress: payload.walletAddress }));
+      }
+    };
+
+    console.log('📊 useDrift: Registering initialization completion callback');
+    unifiedDriftManager.setInitializationCallback(initializationCallback);
+    
+    return () => {
+      console.log('📊 useDrift: Removing initialization completion callback');
+      unifiedDriftManager.removeInitializationCallback(initializationCallback);
+    };
+  }, [address, dispatch, driftServiceInfo.isReady]);
+
   // Notify background initializer when wallet is ready AND Privy is ready
   useEffect(() => {
     if (!address || !connected || !wallet || !signTransaction) {
