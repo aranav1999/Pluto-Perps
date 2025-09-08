@@ -40,6 +40,7 @@ interface SwipeToConfirmSliderProps {
     launchBottomText?: string; // Custom text to show below slider for launch
     rollingStatuses?: string[]; // Array of statuses to show in rolling animation
     customColor?: string; // Custom color for the slider (overrides default neon green)
+    skipResetOnSuccess?: boolean; // Skip reset animation when order is successful
 }
 
 export const SwipeToConfirmSlider: React.FC<SwipeToConfirmSliderProps> = ({
@@ -56,6 +57,7 @@ export const SwipeToConfirmSlider: React.FC<SwipeToConfirmSliderProps> = ({
     launchBottomText = 'Launching token...',
     rollingStatuses = [],
     customColor,
+    skipResetOnSuccess = false,
 }) => {
     const { t } = useTranslation();
     const translateX = useRef(new Animated.Value(0)).current;
@@ -160,15 +162,17 @@ export const SwipeToConfirmSlider: React.FC<SwipeToConfirmSliderProps> = ({
 
     // Also reset when loading becomes false (immediate reset)
     useEffect(() => {
-        if (!loading && isCompleted) {
+        if (!loading && isCompleted && !skipResetOnSuccess) {
             console.log('[SwipeToConfirmSlider] Loading finished and slider is completed, auto-resetting');
             const timer = setTimeout(() => {
                 resetSlider();
             }, 1000); // Quick reset when loading stops
 
             return () => clearTimeout(timer);
+        } else if (!loading && isCompleted && skipResetOnSuccess) {
+            console.log('[SwipeToConfirmSlider] Loading finished but skipResetOnSuccess is true, not resetting');
         }
-    }, [loading, isCompleted]);
+    }, [loading, isCompleted, skipResetOnSuccess]);
 
     // Wave animation effect for loading state
     useEffect(() => {
@@ -279,17 +283,12 @@ export const SwipeToConfirmSlider: React.FC<SwipeToConfirmSliderProps> = ({
             console.log('[SwipeToConfirmSlider] Interval started:', rollingIntervalRef.current);
         }
 
-        // Stop rolling animation when loading ends (with a delay to ensure at least one full cycle)
+        // Stop rolling animation when loading ends
         if (!loading && rollingIntervalRef.current) {
-            console.log('[SwipeToConfirmSlider] Scheduling stop of rolling animation');
-            setTimeout(() => {
-                if (rollingIntervalRef.current) {
-                    console.log('[SwipeToConfirmSlider] Stopping rolling animation');
-                    clearInterval(rollingIntervalRef.current);
-                    rollingIntervalRef.current = null;
-                    setHasRollingStatuses(false);
-                }
-            }, 2000); // 2 second delay to ensure at least 2 more cycles
+            console.log('[SwipeToConfirmSlider] Stopping rolling animation immediately');
+            clearInterval(rollingIntervalRef.current);
+            rollingIntervalRef.current = null;
+            setHasRollingStatuses(false);
         }
     }, [loading, rollingStatuses]);
 

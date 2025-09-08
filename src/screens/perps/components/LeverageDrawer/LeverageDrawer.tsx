@@ -200,6 +200,9 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
     const [minOrderSize, setMinOrderSize] = useState<number | null>(null);
     const [minOrderSizeUsd, setMinOrderSizeUsd] = useState<number | null>(null);
 
+    // Internal loading state to control slider loading independently from parent
+    const [internalIsLoading, setInternalIsLoading] = useState(false);
+
     // Liquidation price state
     const [liquidationPrice, setLiquidationPrice] = useState<number | null>(null);
     const [liquidationDisplayText, setLiquidationDisplayText] = useState<string>('$0.00');
@@ -486,6 +489,9 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
             lastHapticLeverage.current = 1.0; // Reset haptic tracking
             previousScrollPosition.current = 0; // Reset scroll position tracking
             scrollToLeverageValue(1.0, false);
+            
+            // Reset internal loading state when drawer opens
+            setInternalIsLoading(false);
         }
     }, [visible, scrollToLeverageValue]);
 
@@ -818,7 +824,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
     };
 
     const handlePlaceOrder = async () => {
-        console.log('🟢 LeverageDrawer: isProcessingOrder at start:', isProcessingOrder);
+        console.log('🟢 LeverageDrawer: handlePlaceOrder called');
 
         // Safety check: Prevent orders below minimum size
         if (isOrderSizeTooSmall) {
@@ -827,9 +833,9 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
             return;
         }
 
-        // Safety check: Prevent processing if already processing
-        if (isProcessingOrder) {
-            console.log('❌ LeverageDrawer: Order blocked - already processing');
+        // Safety check: Prevent processing if already processing internally
+        if (internalIsLoading) {
+            console.log('❌ LeverageDrawer: Order blocked - already processing internally');
             return;
         }
 
@@ -844,42 +850,39 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
         }
 
         try {
+            // Set internal loading state to keep slider in loading state
+            setInternalIsLoading(true);
+            console.log('🟢 LeverageDrawer: Set internal loading to true');
+
             const result = await onPlaceOrder(leverage, liquidationPrice ?? null);
             console.log('🟢 LeverageDrawer: Order placement result:', result);
 
             if (result.success) {
-                console.log('🟢 LeverageDrawer: Order successful, closing drawer first then showing toast');
+                console.log('🟢 LeverageDrawer: Order successful, closing drawer and showing toast');
 
-                // Close drawer immediately
+                // Show success toast immediately
+                const marketPrice = currentPrice || selectedMarket?.price || selectedMarket?.last_price;
+                console.log('🔍 Toast price debug:', {
+                    currentPrice,
+                    selectedMarketPrice: selectedMarket?.price,
+                    selectedMarketLastPrice: selectedMarket?.last_price,
+                    finalMarketPrice: marketPrice
+                });
+
+                const orderMessage = `${selectedMarketSymbol}-Perp ${isLong ? 'Long' : 'Short'} Order Placed`;
+                showToast(orderMessage, false, true, selectedMarketSymbol);
+
+                // Close drawer immediately - this will also reset internal loading state
                 onClose();
 
-                // Show success toast with order details and market logo after drawer closes to avoid conflicts
-                setTimeout(() => {
-                    // Try to get price from currentPrice or selectedMarket as fallback
-                    const marketPrice = currentPrice || selectedMarket?.price || selectedMarket?.last_price;
-                    console.log('🔍 Toast price debug:', {
-                        currentPrice,
-                        selectedMarketPrice: selectedMarket?.price,
-                        selectedMarketLastPrice: selectedMarket?.last_price,
-                        finalMarketPrice: marketPrice
-                    });
-
-                    // Create the desired message format: "SOL-Perp Long Order Placed" or "SOL-Perp Short Order Placed"
-                    const orderMessage = `${selectedMarketSymbol}-Perp ${isLong ? 'Long' : 'Short'} Order Placed`;
-                    showToast(orderMessage, false, true, selectedMarketSymbol);
-                }, 300); // 300ms delay to ensure drawer closing animation completes
-
-                // ✅ Navigation is now handled by parent PerpsScreen via scrollToPositionsWithFeedback
-                // The optimistic position will be visible immediately and the screen will auto-scroll
                 console.log('🟢 LeverageDrawer: Order successful, parent will handle navigation');
             } else {
                 console.log('🟢 LeverageDrawer: Order failed, keeping drawer open');
-                // Keep drawer open on failure so user can retry
+                setInternalIsLoading(false); // Reset internal loading on failure
             }
         } catch (error) {
             console.error('🟢 LeverageDrawer: Order placement error:', error);
-            console.log('🟢 LeverageDrawer: isProcessingOrder after error:', isProcessingOrder);
-            // Keep drawer open on error so user can retry
+            setInternalIsLoading(false); // Reset internal loading on error
         }
     };
 
@@ -981,10 +984,11 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
                         handlePlaceOrder();
                     }}
                     disabled={isOrderSizeTooSmall}
-                    loading={isProcessingOrder}
+                    loading={isProcessingOrder || internalIsLoading}
                     text={`Slide to ${isLong ? 'Long' : 'Short'}`}
                     completedText={`Placing ${isLong ? 'Long' : 'Short'} Order...`}
                     rollingStatuses={['Finalising Order', 'Opening Positions', 'Filling up your position']}
+                    skipResetOnSuccess={true}
                 />
             </View>
 
