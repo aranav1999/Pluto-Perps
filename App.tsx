@@ -27,7 +27,7 @@ import { GlobalPnLModalManager } from './src/shared/components';
 import { DrawerProvider } from './src/shared/contexts/DrawerContext';
 import DrawerTransformContainer from './src/shared/components/DrawerTransformContainer';
 import { PrivacyBlurOverlayManager } from './src/shared/components/PrivacyBlurOverlay';
-import UpdateToastManager from './src/shared/components/UpdateToastManager';
+import UpdatePillNotification from './src/shared/components/UpdatePillNotification';
 import TradingViewPreloader from './src/shared/components/TradingViewPreloader';
 
 import { DefaultCustomizationConfig } from '@/shared/config';
@@ -291,8 +291,8 @@ export default function App() {
         />
         {/* ✅ NEW: Privacy Blur Overlay Manager - handles Face ID authentication overlays */}
         <PrivacyBlurOverlayManager />
-        {/* ✅ NEW: Update toast manager - shows toast notifications for OTA updates with tap-to-update functionality */}
-        <UpdateToastManager />
+        {/* ✅ NEW: Update pill notification - shows glass-themed pill for OTA updates instead of toast */}
+        <UpdatePillNotification enableAutoDownload={false} />
         {/* ✅ NEW: TradingView preloader - loads WebView as soon as drift service is ready */}
         <TradingViewPreloader />
       </>
