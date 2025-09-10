@@ -26,6 +26,36 @@ export const UpdatePillNotification: React.FC<UpdatePillNotificationProps> = ({
     const slideAnim = React.useRef(new Animated.Value(-150)).current; // Start higher up, off-screen
     const insets = useSafeAreaInsets();
 
+    // ✅ NEW: Auto-hide timer ref
+    const autoHideTimer = React.useRef<NodeJS.Timeout | null>(null);
+
+    // ✅ NEW: Function to clear auto-hide timer
+    const clearAutoHideTimer = () => {
+        if (autoHideTimer.current) {
+            clearTimeout(autoHideTimer.current);
+            autoHideTimer.current = null;
+        }
+    };
+
+    // ✅ NEW: Function to start auto-hide timer (10 seconds)
+    const startAutoHideTimer = () => {
+        clearAutoHideTimer(); // Clear any existing timer
+
+        autoHideTimer.current = setTimeout(() => {
+            console.log('⏰ Auto-hiding update pill after 10 seconds');
+
+            // Hide the pill with slide-up animation
+            Animated.timing(slideAnim, {
+                toValue: -150,
+                duration: 300,
+                useNativeDriver: true,
+            }).start(() => {
+                console.log('✅ Auto-hide animation completed');
+                setIsVisible(false);
+            });
+        }, 10000); // 10 seconds
+    };
+
     // Initialize the update manager
     useEffect(() => {
         const initialize = async () => {
@@ -33,7 +63,7 @@ export const UpdatePillNotification: React.FC<UpdatePillNotificationProps> = ({
                 console.log('🔄 Initializing UpdatePillNotification...');
                 await updateManager.initialize();
                 console.log('✅ UpdatePillNotification initialized');
-                
+
                 // Check for updates on startup after a delay
                 setTimeout(() => {
                     console.log('🔍 Performing initial update check...');
@@ -53,7 +83,7 @@ export const UpdatePillNotification: React.FC<UpdatePillNotificationProps> = ({
 
     useEffect(() => {
         console.log('🔄 Setting up update pill notification listener...');
-        
+
         const unsubscribe = updateManager.subscribe((currentState) => {
             console.log('📊 Update pill - state change detected:', {
                 isUpdateAvailable: currentState.isUpdateAvailable,
@@ -61,17 +91,17 @@ export const UpdatePillNotification: React.FC<UpdatePillNotificationProps> = ({
             });
 
             setUpdateState(currentState);
-            
+
             // Show pill when update is available or pending
             const shouldShowPill = currentState.isUpdateAvailable || currentState.isUpdatePending;
-            
+
             if (shouldShowPill && !isVisible) {
                 console.log('🔄 Showing update pill with slide-down animation');
                 setIsVisible(true);
-                
+
                 // Ensure the pill starts off-screen
                 slideAnim.setValue(-150);
-                
+
                 // Animate it sliding down
                 Animated.spring(slideAnim, {
                     toValue: 0,
@@ -81,8 +111,10 @@ export const UpdatePillNotification: React.FC<UpdatePillNotificationProps> = ({
                     delay: 100, // Small delay for better visual effect
                 }).start(() => {
                     console.log('✅ Pill slide-down animation completed');
+                    // ✅ NEW: Start auto-hide timer after animation completes
+                    startAutoHideTimer();
                 });
-                
+
                 // Auto-download if enabled
                 if (enableAutoDownload && currentState.isUpdateAvailable && !currentState.isDownloadingUpdate) {
                     console.log('📥 Starting background download of update...');
@@ -92,6 +124,9 @@ export const UpdatePillNotification: React.FC<UpdatePillNotificationProps> = ({
                 }
             } else if (!shouldShowPill && isVisible) {
                 console.log('🔄 Hiding update pill with slide-up animation');
+                // ✅ NEW: Clear auto-hide timer when manually hiding
+                clearAutoHideTimer();
+
                 Animated.timing(slideAnim, {
                     toValue: -150,
                     duration: 300,
@@ -106,9 +141,21 @@ export const UpdatePillNotification: React.FC<UpdatePillNotificationProps> = ({
         return unsubscribe;
     }, [isVisible, slideAnim, enableAutoDownload]);
 
+    // ✅ NEW: Cleanup timer on component unmount
+    useEffect(() => {
+        return () => {
+            console.log('🧹 Cleaning up auto-hide timer on unmount');
+            clearAutoHideTimer();
+        };
+    }, []);
+
     const handlePillTap = () => {
         if (!updateState) return;
-        
+
+        // ✅ NEW: Clear auto-hide timer when user interacts with the pill
+        console.log('👆 User tapped update pill - clearing auto-hide timer');
+        clearAutoHideTimer();
+
         if (updateState.isUpdateAvailable && !updateState.isDownloadingUpdate) {
             console.log('🔄 User tapped update pill - downloading update');
             updateManager.downloadUpdate();
