@@ -306,6 +306,38 @@ const PerpsScreen = () => {
     return '';
   };
 
+  // ✅ NEW: Handle position card press to change selected market (when already on PerpsScreen)
+  const handlePositionCardPress = useCallback((market: string, marketIndex: number) => {
+    console.log('🎯 PerpsScreen: Position card pressed, changing selected market:', {
+      market,
+      marketIndex,
+      currentMarket: selectedMarket?.base_currency,
+      timestamp: Date.now()
+    });
+
+    // Find the market that matches the pressed position
+    const targetMarket = markets.find(m => 
+      m.base_currency === market || 
+      m.contract_index === marketIndex
+    );
+
+    if (targetMarket && selectedMarket?.contract_index !== targetMarket.contract_index) {
+      console.log('✅ Changing market selection:', {
+        from: selectedMarket?.base_currency,
+        to: targetMarket.base_currency,
+        fromIndex: selectedMarket?.contract_index,
+        toIndex: targetMarket.contract_index
+      });
+      
+      // Select the new market
+      handleSelectMarket(targetMarket, resetPriceState);
+    } else if (!targetMarket) {
+      console.warn('❌ Could not find target market for position:', { market, marketIndex });
+    } else {
+      console.log('📍 Market already selected, no change needed');
+    }
+  }, [markets, selectedMarket, handleSelectMarket, resetPriceState]);
+
   // ✅ NEW: Handle route parameters for pre-selected market with detailed logging
   useEffect(() => {
     const params = route.params as any;
@@ -1430,6 +1462,8 @@ const PerpsScreen = () => {
                   // ✅ NEW: Account status and navigation handler
                   hasUserAccount={hasUserAccount}
                   onNavigateToCreateAccount={handleNavigateToCreateAccount}
+                  // ✅ NEW: Market selection handler for position card press
+                  onPositionCardPress={handlePositionCardPress}
                 />
               </View>
             </View>

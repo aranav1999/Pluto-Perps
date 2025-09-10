@@ -76,6 +76,8 @@ interface PositionsProps {
   // ✅ NEW: Account status for no account state
   hasUserAccount?: boolean;
   onNavigateToCreateAccount?: () => void;
+  // ✅ NEW: Position card press handler for market selection
+  onPositionCardPress?: (market: string, marketIndex: number) => void;
 }
 
 // ✅ UPDATED: Use dynamic S3 CDN image service instead of hardcoded mappings
@@ -115,6 +117,8 @@ const Positions: React.FC<PositionsProps> = ({
   // ✅ NEW: Account status for no account state
   hasUserAccount = true,
   onNavigateToCreateAccount,
+  // ✅ NEW: Position card press handler for market selection
+  onPositionCardPress,
 }) => {
   // ✅ REMOVED: PnL modal state and handlers - only HomeScreen manages the modal now
 
@@ -244,6 +248,7 @@ const Positions: React.FC<PositionsProps> = ({
                     onDismissClosingStatus={onDismissClosingStatus}
                     onRefreshClosingStatus={onRefreshClosingStatus}
                     isAutoRefreshing={false} // No longer managed here
+                    onCardPress={onPositionCardPress}
                   />
                 );
               })}
