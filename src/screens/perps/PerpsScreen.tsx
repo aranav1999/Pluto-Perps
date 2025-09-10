@@ -150,6 +150,19 @@ const PerpsScreen = () => {
     setWelcomePopupVisible(true);
   }, []);
 
+  // ✅ NEW: Navigation handler for account creation
+  const handleNavigateToCreateAccount = useCallback(() => {
+    console.log('🎯 PerpsScreen: Navigating to HomeScreen with perps tab pre-selected');
+
+    // Navigate to HomeScreen with perps tab pre-selected
+    (navigation as any).navigate('MainTabs', {
+      screen: 'Home',
+      params: {
+        preSelectedTab: 'perps'
+      }
+    });
+  }, [navigation]);
+
   // Toast functions - now using global context (showToast and hideToast are already available)
 
   // Use custom hooks
@@ -296,7 +309,7 @@ const PerpsScreen = () => {
   // ✅ NEW: Handle route parameters for pre-selected market with detailed logging
   useEffect(() => {
     const params = route.params as any;
-    
+
     console.log('🔍 PerpsScreen: Route params effect triggered:', {
       hasParams: !!params,
       preSelectedMarket: params?.preSelectedMarket,
@@ -306,7 +319,7 @@ const PerpsScreen = () => {
       isLoadingMarkets,
       selectedMarket: selectedMarket?.base_currency
     });
-    
+
     // Check if we have route parameters and markets are loaded
     if (params?.preSelectedMarket && markets && markets.length > 0 && !isLoadingMarkets) {
       console.log('🎯 PerpsScreen: Processing market auto-selection:', {
@@ -315,22 +328,22 @@ const PerpsScreen = () => {
         currentSelectedMarket: selectedMarket?.base_currency,
         availableMarkets: markets.map(m => m.base_currency).slice(0, 5) // Show first 5 for debugging
       });
-      
+
       // Find the market that matches the pre-selected market (try both symbol and index)
       const targetMarket = markets.find(market => {
         const symbolMatch = market.base_currency === params.preSelectedMarket;
         const indexMatch = market.contract_index === params.preSelectedMarketIndex;
-        
+
         console.log(`🔍 Checking market ${market.base_currency}:`, {
           symbol: market.base_currency,
           index: market.contract_index,
           symbolMatch,
           indexMatch
         });
-        
+
         return symbolMatch || indexMatch;
       });
-      
+
       if (targetMarket) {
         console.log('✅ Found target market, auto-selecting:', {
           targetMarket: targetMarket.base_currency,
@@ -338,15 +351,15 @@ const PerpsScreen = () => {
           currentMarket: selectedMarket?.base_currency,
           willChange: selectedMarket?.contract_index !== targetMarket.contract_index
         });
-        
+
         // Always select the market to ensure it's properly set
         handleSelectMarket(targetMarket, resetPriceState);
-        
+
         // Clear the route params immediately to prevent re-selection
         setTimeout(() => {
-          navigation.setParams({ 
-            preSelectedMarket: undefined, 
-            preSelectedMarketIndex: undefined 
+          navigation.setParams({
+            preSelectedMarket: undefined,
+            preSelectedMarketIndex: undefined
           } as any);
           console.log('🧹 Cleared route params');
         }, 100);
@@ -354,9 +367,9 @@ const PerpsScreen = () => {
         console.warn('❌ Could not find target market:', {
           requestedMarket: params.preSelectedMarket,
           requestedIndex: params.preSelectedMarketIndex,
-          availableMarkets: markets.map(m => ({ 
-            symbol: m.base_currency, 
-            index: m.contract_index 
+          availableMarkets: markets.map(m => ({
+            symbol: m.base_currency,
+            index: m.contract_index
           })).slice(0, 10) // Show first 10 for debugging
         });
       }
@@ -388,18 +401,18 @@ const PerpsScreen = () => {
       const params = route.params as any;
       if (params?.preSelectedMarket && markets && markets.length > 0) {
         console.log('🎯 PerpsScreen focused with route params, auto-selecting market:', params.preSelectedMarket);
-        
-        const targetMarket = markets.find(market => 
-          market.base_currency === params.preSelectedMarket || 
+
+        const targetMarket = markets.find(market =>
+          market.base_currency === params.preSelectedMarket ||
           market.contract_index === params.preSelectedMarketIndex
         );
-        
+
         if (targetMarket) {
           handleSelectMarket(targetMarket, resetPriceState);
           // Clear params after selection
-          navigation.setParams({ 
-            preSelectedMarket: undefined, 
-            preSelectedMarketIndex: undefined 
+          navigation.setParams({
+            preSelectedMarket: undefined,
+            preSelectedMarketIndex: undefined
           } as any);
         }
       }
@@ -525,7 +538,7 @@ const PerpsScreen = () => {
   useEffect(() => {
     // Initial fetch
     fetchOraclePriceFromSDK();
-    
+
     // Update price every 2 seconds (same as PriceInfoModal)
     const interval = setInterval(fetchOraclePriceFromSDK, 2000);
     return () => clearInterval(interval);
@@ -894,10 +907,10 @@ const PerpsScreen = () => {
   // 🛡️ STABILITY: Zero visual flicker or re-renders during optimistic → confirmed transition
   const handlePlaceOrderFromDrawer = async (leverage: number, estimatedLiqPriceFromDrawer?: number | null): Promise<{ success: boolean; message?: string }> => {
     // Place the order directly with explicit direction to avoid race condition
-    
+
     // Generate optimistic ID outside try block so it's accessible in catch block
     const optimisticId = `opt_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
-    
+
     try {
       console.log('🎯 handlePlaceOrderFromDrawer called with:', {
         leverage,
@@ -1006,7 +1019,7 @@ const PerpsScreen = () => {
         if (walletAddress) {
           const { simplePositionPoller } = require('@/shared/services/simplePositionPoller');
           simplePositionPoller.refreshTPSLCache(walletAddress, 'order_placed');
-          
+
           // ✅ CRITICAL FIX: Start 100ms polling immediately after optimistic position is added
           console.log(`🚀 PerpsScreen: Starting 100ms polling immediately after order placed`);
           simplePositionPoller.startPolling(walletAddress, 1); // Start with 1 position (the optimistic one)
@@ -1131,7 +1144,6 @@ const PerpsScreen = () => {
 
       <PerpsHeader
         selectedMarket={selectedMarket}
-        tokenAddresses={tokenAddresses}
         currentPrice={oraclePrice}
         currentPriceChange={currentPriceChange}
         isPriceInfoModalOpen={isPriceInfoCardVisible}
@@ -1255,7 +1267,6 @@ const PerpsScreen = () => {
         onClose={() => setMarketModalVisible(false)}
         markets={filteredMarkets}
         isLoadingMarkets={isLoadingMarkets}
-        tokenAddresses={tokenAddresses}
         onSelectMarket={market => handleSelectMarket(market, resetPriceState)}
       />
 
@@ -1416,6 +1427,9 @@ const PerpsScreen = () => {
                   isScreenFocused={isFocused}
                   // ✅ NEW: Drift service readiness to prevent loading flicker
                   isDriftServiceReady={isDriftServiceReady}
+                  // ✅ NEW: Account status and navigation handler
+                  hasUserAccount={hasUserAccount}
+                  onNavigateToCreateAccount={handleNavigateToCreateAccount}
                 />
               </View>
             </View>
@@ -1434,7 +1448,6 @@ const PerpsScreen = () => {
         animationDurationMs={250}
         isKeyboardOpen={false}
         marketSymbol={selectedMarket?.base_currency}
-        marketTokenAddress={selectedMarket ? tokenAddresses[selectedMarket.base_currency] : undefined}
       />
 
       {/* Toast removed - now handled globally in App.tsx */}

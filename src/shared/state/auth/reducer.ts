@@ -1,5 +1,6 @@
 import {SERVER_URL} from '@env';
 import {createSlice, createAsyncThunk, PayloadAction} from '@reduxjs/toolkit';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 // ✅ ULTRA-FAST: Import cached provider clear function
 let clearPrivyCacheCallback: (() => void) | null = null;
@@ -369,6 +370,26 @@ const authSlice = createSlice({
       
       // Store previous address for logging
       const previousAddress = state.address;
+      
+      // ✅ Clear intro screen caches on logout (async, non-blocking)
+      try {
+        // Clear invite code cache for all wallets (don't block logout)
+        AsyncStorage.getAllKeys().then(keys => {
+          const inviteCacheKeys = keys.filter(key => 
+            key.startsWith('invite_code_used_') || 
+            key.startsWith('biometric_required_') ||
+            key.startsWith('biometric_required_time_')
+          );
+          if (inviteCacheKeys.length > 0) {
+            AsyncStorage.multiRemove(inviteCacheKeys);
+            console.log('[AuthReducer] Cleared intro screen caches:', inviteCacheKeys.length, 'keys');
+          }
+        }).catch(error => {
+          console.log('[AuthReducer] Failed to clear intro screen caches (non-critical):', error);
+        });
+      } catch (error) {
+        console.log('[AuthReducer] Cache clear error (non-critical):', error);
+      }
       
       // ✅ FIX: Only reset auth state in reducer - no side effects
       state.provider = null;

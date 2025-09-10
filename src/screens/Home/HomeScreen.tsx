@@ -115,7 +115,7 @@ export default function HomeScreen() {
   // State for deposit and withdraw modals from BalanceSection
   const [isDepositModalVisible, setIsDepositModalVisible] = useState(false);
   const [isWithdrawModalVisible, setIsWithdrawModalVisible] = useState(false);
-  
+
   // State for cross margin info modal
   const [isCrossMarginModalVisible, setIsCrossMarginModalVisible] = useState(false);
 
@@ -163,6 +163,17 @@ export default function HomeScreen() {
 
       // Clear the route parameters to prevent the modal from reopening on re-renders
       navigation.setParams({ openSendModal: undefined, recipientAddress: undefined } as any);
+    }
+
+    // ✅ NEW: Handle preSelectedTab parameter for account creation navigation
+    if (params?.preSelectedTab && params.preSelectedTab === 'perps') {
+      console.log('🎯 HomeScreen: Received preSelectedTab parameter, switching to perps tab');
+
+      // Switch to perps tab
+      setActiveHoldingsTab('perps');
+
+      // Clear the route parameter to prevent re-triggering
+      navigation.setParams({ preSelectedTab: undefined } as any);
     }
   }, [route.params, navigation]);
 
@@ -322,17 +333,17 @@ export default function HomeScreen() {
       const timeoutId = setTimeout(() => {
         const state = store.getState();
         const portfolioState = state.portfolio;
-        
+
         // If we've been logged in for 2 seconds but still have no portfolio data, force refresh
-        if (!portfolioState.isInitialized && 
-            !portfolioState.heliusLoading && 
-            !portfolioState.birdeyeLoading &&
-            portfolioState.lastUpdated === null) {
+        if (!portfolioState.isInitialized &&
+          !portfolioState.heliusLoading &&
+          !portfolioState.birdeyeLoading &&
+          portfolioState.lastUpdated === null) {
           console.log('🚨 HomeScreen: SAFETY CHECK - Force refreshing portfolio data after 2s delay');
           dispatch(fetchAllPortfolioData(walletAddress));
         }
       }, 2000);
-      
+
       return () => clearTimeout(timeoutId);
     }
   }, [walletAddress, isLoggedIn, dispatch]);
@@ -547,36 +558,36 @@ export default function HomeScreen() {
 
   // ✅ DEFENSIVE HOLDINGS RENDERING: Phase 4 - Enhanced animation trigger with fallbacks
   const componentMountTime = useRef(Date.now());
-  
+
   useEffect(() => {
     // ✅ PRIMARY CONDITION: Standard initialization check
     const standardCondition = !loading && isInitialized && portfolioTokensCount >= 0;
-    
+
     // ✅ FALLBACK CONDITION: Show Holdings after reasonable delay even if initialization seems stuck
     const fallbackCondition = !loading && walletAddress && !isInitialized;
     const timeSinceMount = Date.now() - componentMountTime.current;
     const shouldUseFallback = fallbackCondition && timeSinceMount > 3000; // 3 second fallback
-    
+
     // ✅ EMERGENCY CONDITION: Always show Holdings after 10 seconds if user is logged in
     const emergencyCondition = walletAddress && timeSinceMount > 10000; // 10 second emergency fallback
-    
+
     // ✅ IMMEDIATE CONDITION: If we have wallet address and no obvious loading, show immediately
     const immediateCondition = walletAddress && !loading && portfolioTokensCount === undefined;
-    
+
     if (standardCondition || shouldUseFallback || emergencyCondition || immediateCondition) {
-      const reason = immediateCondition ? 'immediate' : 
-                     emergencyCondition ? 'emergency' : 
-                     (shouldUseFallback ? 'fallback' : 'standard');
+      const reason = immediateCondition ? 'immediate' :
+        emergencyCondition ? 'emergency' :
+          (shouldUseFallback ? 'fallback' : 'standard');
       console.log(`✅ HomeScreen: Showing Holdings section (${reason} condition)`, {
         loading,
         isInitialized,
         portfolioTokensCount,
         timeSinceMount: Math.round(timeSinceMount / 1000) + 's'
       });
-      
+
       // ✅ CRITICAL FIX: Show immediately when standard condition is met (data is ready)
       const shouldShowImmediately = standardCondition || emergencyCondition || immediateCondition;
-      
+
       const timer = setTimeout(() => {
         Animated.parallel([
           Animated.timing(holdingsSectionOpacity, {
@@ -596,11 +607,11 @@ export default function HomeScreen() {
       return () => clearTimeout(timer);
     }
   }, [
-    portfolioTokensCount, 
-    loading, 
-    isInitialized, 
+    portfolioTokensCount,
+    loading,
+    isInitialized,
     walletAddress,
-    holdingsSectionOpacity, 
+    holdingsSectionOpacity,
     holdingsSectionTranslateY
   ]);
 

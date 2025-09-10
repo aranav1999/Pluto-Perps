@@ -7,6 +7,9 @@ const styles = StyleSheet.create({
         paddingTop: 24,
         paddingBottom: 60,
     },
+    positionsSectionNoAccount: {
+        paddingTop: 8, // Reduced padding when no account (no header)
+    },
     positionsSectionHeader: {
         flexDirection: 'row',
         justifyContent: 'space-between',
@@ -61,6 +64,9 @@ const styles = StyleSheet.create({
         padding: 20,
         marginTop: 20,
     },
+    noPositionsContainerNoAccount: {
+        marginTop: 40, // Extra top margin when no account to center better
+    },
     noPositionsImage: {
         width: 80,
         height: 80,
@@ -71,6 +77,13 @@ const styles = StyleSheet.create({
         fontWeight: '600',
         color: COLORS.white,
         marginBottom: 12,
+    },
+    noPositionsSubtitle: {
+        fontSize: 14,
+        color: COLORS.greyMid,
+        textAlign: 'center',
+        marginBottom: 16,
+        lineHeight: 20,
     },
     positionCard: {
         backgroundColor: '#374151', // Darker teal background to match image

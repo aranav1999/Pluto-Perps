@@ -11,6 +11,8 @@ import COLORS from '@/assets/colors';
 import { PerpPositionCard } from '@/screens/Home/components/PerpPositionCard';
 import Icons from '@/assets/svgs';
 import { Shimmer } from '@/shared/components';
+import { UnifiedButton } from '@/shared/components/UnifiedButton';
+import { ButtonVariant } from '@/shared/components/UnifiedButton/types';
 import { LinearGradient } from 'expo-linear-gradient';
 import { BlurView } from 'expo-blur';
 import styles from './styles';
@@ -71,6 +73,9 @@ interface PositionsProps {
   isScreenFocused?: boolean;
   // ✅ NEW: Drift service readiness to prevent loading flicker
   isDriftServiceReady?: boolean;
+  // ✅ NEW: Account status for no account state
+  hasUserAccount?: boolean;
+  onNavigateToCreateAccount?: () => void;
 }
 
 // ✅ UPDATED: Use dynamic S3 CDN image service instead of hardcoded mappings
@@ -107,6 +112,9 @@ const Positions: React.FC<PositionsProps> = ({
   isScreenFocused = true,
   // ✅ NEW: Drift service readiness to prevent loading flicker
   isDriftServiceReady = true,
+  // ✅ NEW: Account status for no account state
+  hasUserAccount = true,
+  onNavigateToCreateAccount,
 }) => {
   // ✅ REMOVED: PnL modal state and handlers - only HomeScreen manages the modal now
 
@@ -126,22 +134,24 @@ const Positions: React.FC<PositionsProps> = ({
   // ✅ REMOVED: No loading shimmers for positions section
   const showStableLoading = false; // Always false - no loading shimmers
   return (
-    <View style={styles.positionsSection}>
-      {/* Positions Header */}
-      <View style={styles.positionsSectionHeader}>
-        <Text style={styles.positionsSectionTitle}>Open Positions</Text>
-        {/* <TouchableOpacity
-          style={styles.refreshButton}
-          onPress={handleManualRefresh}
-          disabled={isManualRefreshLoading}
-        >
-          {isManualRefreshLoading ? (
-            <ActivityIndicator size="small" color={COLORS.brandPrimary} />
-          ) : (
-            <Text style={{ color: COLORS.brandPrimary, fontSize: 18, fontWeight: '600' }}>↻</Text>
-          )}
-        </TouchableOpacity> */}
-      </View>
+    <View style={[styles.positionsSection, !hasUserAccount && styles.positionsSectionNoAccount]}>
+      {/* Positions Header - Only show when user has account */}
+      {hasUserAccount && (
+        <View style={styles.positionsSectionHeader}>
+          <Text style={styles.positionsSectionTitle}>Open Positions</Text>
+          {/* <TouchableOpacity
+            style={styles.refreshButton}
+            onPress={handleManualRefresh}
+            disabled={isManualRefreshLoading}
+          >
+            {isManualRefreshLoading ? (
+              <ActivityIndicator size="small" color={COLORS.brandPrimary} />
+            ) : (
+              <Text style={{ color: COLORS.brandPrimary, fontSize: 18, fontWeight: '600' }}>↻</Text>
+            )}
+          </TouchableOpacity> */}
+        </View>
+      )}
 
       {showStableLoading ? (
         // ✅ STABLE LOADING: Show consistent loading state during optimistic lifecycle
@@ -239,11 +249,35 @@ const Positions: React.FC<PositionsProps> = ({
               })}
             </View>
           ) : (
-            // ✅ STABLE UI: Show "No positions" when no positions and not showing skeleton
+            // ✅ STABLE UI: Show "No positions" or "No account" when no positions and not showing skeleton
             !showStableLoading ? (
-              <View style={styles.noPositionsContainer}>
+              <View style={[styles.noPositionsContainer, !hasUserAccount && styles.noPositionsContainerNoAccount]}>
                 <Image source={meanPluto} style={styles.noPositionsImage} />
-                <Text style={styles.noPositionsTitle}>No open positions!</Text>
+                {hasUserAccount ? (
+                  <Text style={styles.noPositionsTitle}>No open positions!</Text>
+                ) : (
+                  <>
+                    <Text style={styles.noPositionsTitle}>No perp account detected</Text>
+                    <Text style={[styles.noPositionsSubtitle, {
+                      color: COLORS.greyMid,
+                      fontSize: 14,
+                      textAlign: 'center',
+                      marginBottom: 16,
+                      lineHeight: 20
+                    }]}>
+                      Create a perps account to start trading
+                    </Text>
+                    {onNavigateToCreateAccount && (
+                      <UnifiedButton
+                        variant={ButtonVariant.PRIMARY}
+                        title="Create Account"
+                        onPress={onNavigateToCreateAccount}
+                        style={{ marginTop: 8 }}
+                        hapticFeedback={true}
+                      />
+                    )}
+                  </>
+                )}
               </View>
             ) : null
           )}

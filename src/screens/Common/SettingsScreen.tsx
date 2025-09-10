@@ -2,16 +2,20 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { View, Text, TouchableOpacity, Switch, StyleSheet, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useSelector } from 'react-redux';
 import COLORS from '@/assets/colors';
 import Icons from '@/assets/svgs';
 import TYPOGRAPHY from '@/assets/typography';
 import { biometricAuthService } from '@/shared/services/biometricAuthService';
 import i18n, { changeLanguage } from '@/shared/i18n';
 import { useAuth } from '@/modules/wallet-providers/hooks/useAuth';
+import { RootState } from '@/shared/state/store';
 
 const SettingsScreen: React.FC = () => {
     const navigation = useNavigation();
     const { logout } = useAuth();
+    const walletAddress = useSelector((state: RootState) => state.auth.address);
 
     const [isBiometricEnabled, setIsBiometricEnabled] = useState(false);
     const [isBiometricSupported, setIsBiometricSupported] = useState(false);
@@ -46,10 +50,30 @@ const SettingsScreen: React.FC = () => {
                 await biometricAuthService.disableBiometricAuth();
                 setIsBiometricEnabled(false);
             }
+            
+            // ✅ CACHE INVALIDATION: Clear IntroScreen biometric cache when setting changes
+            if (walletAddress) {
+                try {
+                    const biometricCacheKey = `biometric_required_${walletAddress}`;
+                    const biometricCacheTimeKey = `biometric_required_time_${walletAddress}`;
+                    
+                    await Promise.all([
+                        AsyncStorage.removeItem(biometricCacheKey),
+                        AsyncStorage.removeItem(biometricCacheTimeKey)
+                    ]);
+                    
+                    console.log('[SettingsScreen] Cleared biometric cache for IntroScreen:', {
+                        walletAddress: walletAddress.substring(0, 8) + '...',
+                        newSetting: enabled
+                    });
+                } catch (cacheError) {
+                    console.warn('[SettingsScreen] Failed to clear biometric cache (non-critical):', cacheError);
+                }
+            }
         } finally {
             setIsBiometricTogglePending(false);
         }
-    }, [isBiometricEnabled]);
+    }, [isBiometricEnabled, walletAddress]);
 
     const openUrl = (uri: string) => {
         // @ts-ignore - Navigation type is generic

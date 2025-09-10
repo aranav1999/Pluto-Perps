@@ -1,7 +1,8 @@
 import React, { useEffect, useState, useRef } from 'react';
-import { View, StyleSheet, Animated, ImageBackground, Dimensions, BackHandler, Text, Alert, Platform } from 'react-native';
+import { View, StyleSheet, Animated, ImageBackground, Dimensions, BackHandler, Alert, Platform } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { LinearGradient } from 'expo-linear-gradient';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useAppNavigation } from '@/shared/hooks/useAppNavigation';
 import COLORS from '@/assets/colors';
 import { useSelector } from 'react-redux';
@@ -13,15 +14,19 @@ import { navigationStateManager } from '@/shared/services/NavigationStateManager
 import { privacyBlurOverlayController } from '@/shared/components/PrivacyBlurOverlay';
 
 const PlutoImage2 = require('@/assets/images/pluto-bag.png');
-const { height: screenHeight, width: screenWidth } = Dimensions.get('window');
+const { height: screenHeight } = Dimensions.get('window');
 
 export default function IntroScreen() {
   const navigation = useAppNavigation();
   const [destinationScreen, setDestinationScreen] = useState<'MainTabs' | 'InviteCodeScreen' | 'LoginOptions' | null>(null);
   const [biometricAuthCompleted, setBiometricAuthCompleted] = useState(false);
-  const [showBiometricPrompt, setShowBiometricPrompt] = useState(false);
+  const [, setShowBiometricPrompt] = useState(false);
   const isLoggedIn = useSelector((state: RootState) => state.auth.isLoggedIn);
   const walletAddress = useSelector((state: RootState) => state.auth.address);
+
+  // ✅ Track component lifecycle for performance debugging
+  const componentMountTime = useRef(Date.now()).current;
+  console.log('[IntroScreen] 🏁 Component mounted at', componentMountTime);
 
   // Animation values
   const animatedValue = useRef(new Animated.Value(0)).current;
@@ -185,9 +190,10 @@ export default function IntroScreen() {
     let isMounted = true; // Track if component is still mounted
     
     const checkAuthStatus = async () => {
-      console.log('[IntroScreen] Starting auth check...', { 
+      const authCheckStart = Date.now();
+      console.log('[IntroScreen] 🚀 Starting auth check at', authCheckStart, {
         isLoggedIn, 
-        walletAddress,
+        walletAddress: walletAddress?.substring(0, 8) + '...',
         authOrchestratorInProgress: authenticationOrchestrator.isAuthenticationInProgress(),
         biometricServiceInProgress: biometricAuthService.isCoordinatedAuthenticationInProgress(),
         faceIDInProgress: navigationStateManager.isFaceIDAuthInProgress()
@@ -204,8 +210,136 @@ export default function IntroScreen() {
       let finalDestination: 'MainTabs' | 'InviteCodeScreen' | 'LoginOptions' = 'LoginOptions';
 
       if (isAuthenticated && walletAddress) {
-        // ✅ NEW: Check if Face ID authentication is required
-        const shouldRequireBiometric = await biometricAuthService.shouldRequireBiometric();
+        // ✅ SUPER FAST PATH: Check cache FIRST and bypass everything if we have cached data
+        try {
+          const inviteCacheKey = `invite_code_used_${walletAddress}`;
+          const biometricCacheKey = `biometric_required_${walletAddress}`;
+          const biometricCacheTimeKey = `biometric_required_time_${walletAddress}`;
+          
+          console.log('[IntroScreen] Checking cache before any other operations...');
+          const cacheCheckStart = Date.now();
+          const [cachedInviteStatus, cachedBiometric, cachedBiometricTime] = await Promise.all([
+            AsyncStorage.getItem(inviteCacheKey),
+            AsyncStorage.getItem(biometricCacheKey),
+            AsyncStorage.getItem(biometricCacheTimeKey)
+          ]);
+          const cacheCheckEnd = Date.now();
+          
+          console.log('[IntroScreen] 📊 Cache check timing:', {
+            duration: cacheCheckEnd - cacheCheckStart + 'ms',
+            inviteStatus: cachedInviteStatus,
+            biometricCached: !!cachedBiometric,
+            biometricTimeCached: !!cachedBiometricTime
+          });
+          
+          // Check if invite code cache indicates user has already used invite code
+          if (cachedInviteStatus === 'true') {
+            // Also check if biometric is cached and not required
+            let biometricRequired = null; // Default to null, not false
+            
+            if (cachedBiometric && cachedBiometricTime) {
+              const now = Date.now();
+              const cacheAge = now - parseInt(cachedBiometricTime);
+              const cacheValidDuration = 24 * 60 * 60 * 1000; // 24 hours
+              
+              if (cacheAge < cacheValidDuration) {
+                biometricRequired = cachedBiometric === 'true';
+                console.log('[IntroScreen] SUPER FAST: Using cached biometric setting:', biometricRequired);
+              }
+            }
+            
+            // If no valid cache, check biometric service directly
+            if (biometricRequired === null) {
+              try {
+                biometricRequired = await biometricAuthService.shouldRequireBiometric();
+                console.log('[IntroScreen] SUPER FAST: Cache miss, checked biometric service:', biometricRequired);
+                
+                // Cache the fresh result for next time
+                if (walletAddress) {
+                  const now = Date.now();
+                  await AsyncStorage.setItem(`biometric_required_${walletAddress}`, biometricRequired.toString());
+                  await AsyncStorage.setItem(`biometric_required_time_${walletAddress}`, now.toString());
+                }
+              } catch (biometricError) {
+                console.log('[IntroScreen] SUPER FAST: Biometric check failed, defaulting to false:', biometricError);
+                biometricRequired = false;
+              }
+            }
+            
+            // If biometric is not required OR already completed, navigate with optimal timing
+            if (!biometricRequired || biometricAuthCompleted) {
+              const superFastTime = Date.now() - authCheckStart;
+              console.log('[IntroScreen] 🚀 SUPER FAST PATH: All cached data available, navigating to MainTabs with optimal timing!');
+              console.log('[IntroScreen] ⚡ SUPER FAST TIMING:', superFastTime + 'ms cache check');
+              setDestinationScreen('MainTabs');
+              // ✅ OPTIMAL DELAY: Allow animation visibility + HomeScreen data preparation time
+              setTimeout(() => {
+                if (isMounted) {
+                  const totalTime = Date.now() - componentMountTime;
+                  console.log('[IntroScreen] 🎯 SUPER FAST PATH: Navigation triggered after', Date.now() - authCheckStart + 'ms (auth) +', totalTime + 'ms (total from mount)');
+                  startTransitionToMainTabs();
+                }
+              }, 1000); // Optimal delay: animation visibility (400ms) + data prep time (200ms)
+              return;
+            } else {
+              console.log('[IntroScreen] Fast path: Cached invite but biometric required, handling biometric auth...');
+              // Handle biometric auth quickly and then navigate
+              try {
+                const authSuccess = await handleBiometricAuth();
+                setBiometricAuthCompleted(authSuccess);
+                
+                if (authSuccess) {
+                  console.log('[IntroScreen] Biometric auth successful, navigating to MainTabs');
+                  setDestinationScreen('MainTabs');
+                  setTimeout(() => {
+                    if (isMounted) {
+                      startTransitionToMainTabs();
+                    }
+                  }, 10);
+                  return;
+                } else {
+                  console.log('[IntroScreen] Biometric auth failed, staying on intro screen');
+                  return;
+                }
+              } catch (error) {
+                console.log('[IntroScreen] Biometric auth error, falling back to normal flow:', error);
+                // Fall through to normal flow
+              }
+            }
+          }
+          
+          console.log('[IntroScreen] No complete cache hit, proceeding with normal flow');
+        } catch (cacheError) {
+          console.log('[IntroScreen] Cache check error, proceeding with normal flow:', cacheError);
+        }
+        // ✅ NEW: Check if Face ID authentication is required (with caching)
+        let shouldRequireBiometric;
+        try {
+          const biometricCacheKey = `biometric_required_${walletAddress}`;
+          const biometricCacheTimeKey = `biometric_required_time_${walletAddress}`;
+          
+          // Check cache first (valid for 24 hours)
+          const cachedBiometric = await AsyncStorage.getItem(biometricCacheKey);
+          const cachedTime = await AsyncStorage.getItem(biometricCacheTimeKey);
+          const now = Date.now();
+          const cacheAge = cachedTime ? now - parseInt(cachedTime) : Infinity;
+          const cacheValidDuration = 24 * 60 * 60 * 1000; // 24 hours
+          
+          if (cachedBiometric && cacheAge < cacheValidDuration) {
+            shouldRequireBiometric = cachedBiometric === 'true';
+            console.log('[IntroScreen] Using cached biometric setting:', shouldRequireBiometric);
+          } else {
+            shouldRequireBiometric = await biometricAuthService.shouldRequireBiometric();
+            console.log('[IntroScreen] Fresh biometric check:', shouldRequireBiometric);
+            
+            // Cache the result
+            await AsyncStorage.setItem(biometricCacheKey, shouldRequireBiometric.toString());
+            await AsyncStorage.setItem(biometricCacheTimeKey, now.toString());
+          }
+        } catch (biometricCacheError) {
+          console.log('[IntroScreen] Biometric cache error, using fresh check:', biometricCacheError);
+          shouldRequireBiometric = await biometricAuthService.shouldRequireBiometric();
+        }
         
         if (shouldRequireBiometric && !biometricAuthCompleted) {
           console.log('[IntroScreen] Face ID authentication required, prompting user');
@@ -220,70 +354,152 @@ export default function IntroScreen() {
           // Either biometric not required or already completed
           setBiometricAuthCompleted(true);
         }
-        // ✅ PERFORMANCE: Defer heavy network requests using InteractionManager
+        // ✅ PERFORMANCE: Smart invite code check with caching + fast-path + background validation
         const checkInviteCodeStatus = async () => {
           try {
-            console.log('[IntroScreen] Checking invite code status for authenticated user...');
+            console.log('[IntroScreen] Starting smart invite code check...');
+            
+            // ✅ CACHE CHECK: Skip API entirely if user has already used invite code
+            const cacheKey = `invite_code_used_${walletAddress}`;
+            
+            try {
+              const cachedStatus = await AsyncStorage.getItem(cacheKey);
+              if (cachedStatus === 'true') {
+                console.log('[IntroScreen] Cache hit: User has already used invite code, going directly to MainTabs');
+                return 'MainTabs';
+              }
+              console.log('[IntroScreen] Cache miss or invite code not used, proceeding with API check');
+            } catch (cacheError) {
+              console.log('[IntroScreen] Cache read error, proceeding with API check:', cacheError);
+            }
+            
             const SERVER_BASE_URL = SERVER_URL || 'http://localhost:8080';
             
-            // Add timeout and retry mechanism for network robustness
-            const fetchWithTimeout = async (url: string, options: any, timeout = 5000) => {
+            // ✅ FAST PATH: Try a very quick request first (800ms timeout)
+            const quickCheck = async () => {
               const controller = new AbortController();
-              const timeoutId = setTimeout(() => controller.abort(), timeout);
+              const timeoutId = setTimeout(() => controller.abort(), 800);
               
               try {
-                const response = await fetch(url, {
-                  ...options,
+                const response = await fetch(`${SERVER_BASE_URL}/api/invite/check-usage?walletAddress=${encodeURIComponent(walletAddress)}`, {
+                  method: 'GET',
+                  headers: {
+                    'Content-Type': 'application/json',
+                  },
                   signal: controller.signal
                 });
                 clearTimeout(timeoutId);
-                return response;
+                
+                if (response.ok) {
+                  const data = await response.json();
+                  return data;
+                }
+                throw new Error(`HTTP ${response.status}`);
               } catch (error) {
                 clearTimeout(timeoutId);
                 throw error;
               }
             };
-            
-            let response;
-            let retryCount = 0;
-            const maxRetries = 2;
-            
-            while (retryCount <= maxRetries) {
+
+            // ✅ ROBUST FALLBACK: Proper retry mechanism with full timeouts
+            const robustCheck = async () => {
+              const fetchWithTimeout = async (url: string, options: any, timeout = 5000) => {
+                const controller = new AbortController();
+                const timeoutId = setTimeout(() => controller.abort(), timeout);
+                
+                try {
+                  const response = await fetch(url, {
+                    ...options,
+                    signal: controller.signal
+                  });
+                  clearTimeout(timeoutId);
+                  return response;
+                } catch (error) {
+                  clearTimeout(timeoutId);
+                  throw error;
+                }
+              };
+              
+              let response;
+              let retryCount = 0;
+              const maxRetries = 2; // Restored full retry count
+              
+              while (retryCount <= maxRetries) {
+                try {
+                  response = await fetchWithTimeout(`${SERVER_BASE_URL}/api/invite/check-usage?walletAddress=${encodeURIComponent(walletAddress)}`, {
+                    method: 'GET',
+                    headers: {
+                      'Content-Type': 'application/json',
+                    },
+                  }, 5000); // Full 5s timeout
+                  break;
+                } catch (error) {
+                  console.log(`[IntroScreen] Robust check attempt ${retryCount + 1} failed:`, error);
+                  retryCount++;
+                  if (retryCount > maxRetries) throw error;
+                  // Exponential backoff restored
+                  await new Promise(resolve => setTimeout(resolve, Math.pow(2, retryCount) * 500));
+                }
+              }
+
+              if (!response || !response.ok) {
+                throw new Error(`HTTP ${response?.status}: ${response?.statusText}`);
+              }
+
+              return await response.json();
+            };
+
+            // ✅ TRY FAST PATH FIRST
+            try {
+              console.log('[IntroScreen] Attempting fast path (800ms)...');
+              const data = await quickCheck();
+              console.log('[IntroScreen] Fast path successful:', data);
+              
+              if (data.success && data.data.hasUsedInviteCode) {
+                console.log('[IntroScreen] Fast path: User has used invite code, going to MainTabs');
+                // ✅ CACHE SUCCESS: Store invite code usage to avoid future API calls
+                try {
+                  await AsyncStorage.setItem(cacheKey, 'true');
+                  console.log('[IntroScreen] Cached invite code usage for future app starts');
+                } catch (cacheError) {
+                  console.log('[IntroScreen] Failed to cache invite code status (non-critical):', cacheError);
+                }
+                return 'MainTabs';
+              } else {
+                console.log('[IntroScreen] Fast path: User needs invite code, going to InviteCodeScreen');
+                return 'InviteCodeScreen';
+              }
+            } catch (fastError: any) {
+              console.log('[IntroScreen] Fast path failed, falling back to robust check:', fastError.message);
+              
+              // ✅ FALLBACK TO ROBUST CHECK
               try {
-                response = await fetchWithTimeout(`${SERVER_BASE_URL}/api/invite/check-usage?walletAddress=${encodeURIComponent(walletAddress)}`, {
-                  method: 'GET',
-                  headers: {
-                    'Content-Type': 'application/json',
-                  },
-                }, 5000);
-                break; // Success, exit retry loop
-              } catch (error) {
-                console.log(`[IntroScreen] Network attempt ${retryCount + 1} failed:`, error);
-                retryCount++;
-                if (retryCount > maxRetries) throw error;
-                // Wait before retry (exponential backoff)
-                await new Promise(resolve => setTimeout(resolve, Math.pow(2, retryCount) * 500));
+                const data = await robustCheck();
+                console.log('[IntroScreen] Robust check successful:', data);
+                
+                if (data.success && data.data.hasUsedInviteCode) {
+                  console.log('[IntroScreen] Robust check: User has used invite code, going to MainTabs');
+                  // ✅ CACHE SUCCESS: Store invite code usage to avoid future API calls
+                  try {
+                    await AsyncStorage.setItem(cacheKey, 'true');
+                    console.log('[IntroScreen] Cached invite code usage for future app starts');
+                  } catch (cacheError) {
+                    console.log('[IntroScreen] Failed to cache invite code status (non-critical):', cacheError);
+                  }
+                  return 'MainTabs';
+                } else {
+                  console.log('[IntroScreen] Robust check: User needs invite code, going to InviteCodeScreen');
+                  return 'InviteCodeScreen';
+                }
+              } catch (robustError) {
+                console.error('[IntroScreen] Both fast and robust checks failed:', robustError);
+                throw robustError;
               }
             }
-
-            if (!response || !response.ok) {
-              throw new Error(`HTTP ${response?.status}: ${response?.statusText}`);
-            }
-
-            const data = await response.json();
-            console.log('[IntroScreen] Invite code check response:', data);
-
-            if (data.success && data.data.hasUsedInviteCode) {
-              console.log('[IntroScreen] User has used invite code, going to MainTabs');
-              return 'MainTabs';
-            } else {
-              console.log('[IntroScreen] User needs invite code, going to InviteCodeScreen');
-              return 'InviteCodeScreen';
-            }
           } catch (error) {
-            console.error('[IntroScreen] Error checking invite code after retries:', error);
-            // If error after retries, default to MainTabs for logged in users to prevent getting stuck
-            console.log('[IntroScreen] Defaulting to MainTabs for logged in user after network error');
+            console.error('[IntroScreen] All invite code checks failed:', error);
+            // Default to MainTabs for logged in users to prevent getting stuck
+            console.log('[IntroScreen] Defaulting to MainTabs for logged in user after all failures');
             return 'MainTabs';
           }
         };
@@ -299,7 +515,7 @@ export default function IntroScreen() {
                 biometricAuthService.isCoordinatedAuthenticationInProgress() ||
                 navigationStateManager.isFaceIDAuthInProgress()) {
               console.log('[IntroScreen] Authentication in progress by another service, waiting...');
-              // Wait a bit and recheck
+              // Wait a bit and recheck - OPTIMIZED delay
               setTimeout(() => {
                 if (isMounted && !authenticationOrchestrator.isAuthenticationInProgress() && 
                     !biometricAuthService.isCoordinatedAuthenticationInProgress() &&
@@ -307,7 +523,7 @@ export default function IntroScreen() {
                   console.log('[IntroScreen] Authentication cleared, proceeding to MainTabs');
                   startTransitionToMainTabs();
                 }
-              }, 1000);
+              }, 750); // Balanced delay for authentication state clearing
               return;
             }
             
@@ -326,7 +542,7 @@ export default function IntroScreen() {
             
             setDestinationScreen(finalDestination);
             
-            // Start transition after data is ready
+            // Start transition after data is ready - OPTIMIZED delay
             setTimeout(() => {
               // Early exit if component unmounted
               if (!isMounted) return;
@@ -340,6 +556,9 @@ export default function IntroScreen() {
               }
               
               if (finalDestination === 'MainTabs') {
+                const normalFlowTime = Date.now() - authCheckStart;
+                const totalTime = Date.now() - componentMountTime;
+                console.log('[IntroScreen] 📊 NORMAL FLOW TIMING:', normalFlowTime + 'ms (auth) +', totalTime + 'ms (total from mount)');
                 startTransitionToMainTabs();
               } else if (finalDestination === 'InviteCodeScreen') {
                 console.log('[IntroScreen] Starting InviteCodeScreen transition...');
@@ -371,7 +590,7 @@ export default function IntroScreen() {
                   }
                 });
               }
-            }, 100);
+            }, 75); // Optimized delay for smooth navigation
           });
         
         // Return early for authenticated users to show UI immediately
@@ -381,7 +600,7 @@ export default function IntroScreen() {
       setDestinationScreen(finalDestination);
 
       // ✅ PERFORMANCE: Reduced delay for faster perceived performance
-      await new Promise(resolve => setTimeout(resolve, 400));
+      await new Promise(resolve => setTimeout(resolve, 300)); // Balanced delay for non-auth users
 
       // ✅ PERFORMANCE: Defer auth orchestrator checks
       const { InteractionManager: InteractionManager2 } = require('react-native');
@@ -401,8 +620,20 @@ export default function IntroScreen() {
         });
     };
 
-    // ✅ PERFORMANCE: Defer heavy auth checks to allow immediate UI rendering
-    const { InteractionManager: InteractionManager3 } = require('react-native');
+    // ✅ PERFORMANCE: Try immediate auth check first, then defer if needed
+    const runAuthCheck = async () => {
+      try {
+        await checkAuthStatus();
+      } catch (error) {
+        console.error('[IntroScreen] Auth check error:', error);
+        // Fallback to login on error
+        setTimeout(() => {
+          if (isMounted) {
+            startTransitionToLogin();
+          }
+        }, 100);
+      }
+    };
     
     // ✅ ULTIMATE FAILSAFE: If auth check gets completely stuck, force navigation to login
     const ultimateFailsafe = setTimeout(() => {
@@ -433,12 +664,11 @@ export default function IntroScreen() {
       } catch (error) {
         console.error('[IntroScreen] FAILSAFE: Navigation error:', error);
       }
-    }, 10000); // Increased timeout to 10 seconds to handle real device conditions
+    }, 8000); // Balanced failsafe timeout for real device conditions
     
-    InteractionManager3.runAfterInteractions(() => {
-      checkAuthStatus().finally(() => {
-        clearTimeout(ultimateFailsafe); // Clear failsafe if auth check completes
-      });
+    // ✅ OPTIMIZED: Run immediately for cached paths, defer for complex paths
+    runAuthCheck().finally(() => {
+      clearTimeout(ultimateFailsafe); // Clear failsafe if auth check completes
     });
     
     // Cleanup function to prevent memory leaks and race conditions
