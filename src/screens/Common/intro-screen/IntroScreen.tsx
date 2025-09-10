@@ -185,7 +185,13 @@ export default function IntroScreen() {
     let isMounted = true; // Track if component is still mounted
     
     const checkAuthStatus = async () => {
-      console.log('[IntroScreen] Starting auth check...', { isLoggedIn, walletAddress });
+      console.log('[IntroScreen] Starting auth check...', { 
+        isLoggedIn, 
+        walletAddress,
+        authOrchestratorInProgress: authenticationOrchestrator.isAuthenticationInProgress(),
+        biometricServiceInProgress: biometricAuthService.isCoordinatedAuthenticationInProgress(),
+        faceIDInProgress: navigationStateManager.isFaceIDAuthInProgress()
+      });
 
       // Early exit if component unmounted
       if (!isMounted) {
@@ -219,12 +225,50 @@ export default function IntroScreen() {
           try {
             console.log('[IntroScreen] Checking invite code status for authenticated user...');
             const SERVER_BASE_URL = SERVER_URL || 'http://localhost:8080';
-            const response = await fetch(`${SERVER_BASE_URL}/api/invite/check-usage?walletAddress=${encodeURIComponent(walletAddress)}`, {
-              method: 'GET',
-              headers: {
-                'Content-Type': 'application/json',
-              },
-            });
+            
+            // Add timeout and retry mechanism for network robustness
+            const fetchWithTimeout = async (url: string, options: any, timeout = 5000) => {
+              const controller = new AbortController();
+              const timeoutId = setTimeout(() => controller.abort(), timeout);
+              
+              try {
+                const response = await fetch(url, {
+                  ...options,
+                  signal: controller.signal
+                });
+                clearTimeout(timeoutId);
+                return response;
+              } catch (error) {
+                clearTimeout(timeoutId);
+                throw error;
+              }
+            };
+            
+            let response;
+            let retryCount = 0;
+            const maxRetries = 2;
+            
+            while (retryCount <= maxRetries) {
+              try {
+                response = await fetchWithTimeout(`${SERVER_BASE_URL}/api/invite/check-usage?walletAddress=${encodeURIComponent(walletAddress)}`, {
+                  method: 'GET',
+                  headers: {
+                    'Content-Type': 'application/json',
+                  },
+                }, 5000);
+                break; // Success, exit retry loop
+              } catch (error) {
+                console.log(`[IntroScreen] Network attempt ${retryCount + 1} failed:`, error);
+                retryCount++;
+                if (retryCount > maxRetries) throw error;
+                // Wait before retry (exponential backoff)
+                await new Promise(resolve => setTimeout(resolve, Math.pow(2, retryCount) * 500));
+              }
+            }
+
+            if (!response || !response.ok) {
+              throw new Error(`HTTP ${response?.status}: ${response?.statusText}`);
+            }
 
             const data = await response.json();
             console.log('[IntroScreen] Invite code check response:', data);
@@ -237,9 +281,10 @@ export default function IntroScreen() {
               return 'InviteCodeScreen';
             }
           } catch (error) {
-            console.error('[IntroScreen] Error checking invite code:', error);
-            // If error, default to invite screen to be safe
-            return 'InviteCodeScreen';
+            console.error('[IntroScreen] Error checking invite code after retries:', error);
+            // If error after retries, default to MainTabs for logged in users to prevent getting stuck
+            console.log('[IntroScreen] Defaulting to MainTabs for logged in user after network error');
+            return 'MainTabs';
           }
         };
 
@@ -249,10 +294,35 @@ export default function IntroScreen() {
             // Early exit if component unmounted
             if (!isMounted) return;
             
+            // Add additional safety check for authentication state conflicts
+            if (authenticationOrchestrator.isAuthenticationInProgress() || 
+                biometricAuthService.isCoordinatedAuthenticationInProgress() ||
+                navigationStateManager.isFaceIDAuthInProgress()) {
+              console.log('[IntroScreen] Authentication in progress by another service, waiting...');
+              // Wait a bit and recheck
+              setTimeout(() => {
+                if (isMounted && !authenticationOrchestrator.isAuthenticationInProgress() && 
+                    !biometricAuthService.isCoordinatedAuthenticationInProgress() &&
+                    !navigationStateManager.isFaceIDAuthInProgress()) {
+                  console.log('[IntroScreen] Authentication cleared, proceeding to MainTabs');
+                  startTransitionToMainTabs();
+                }
+              }, 1000);
+              return;
+            }
+            
             finalDestination = await checkInviteCodeStatus();
             
             // Early exit if component unmounted after async operation
             if (!isMounted) return;
+            
+            // Double-check authentication state hasn't changed during network request
+            if (authenticationOrchestrator.isAuthenticationInProgress() || 
+                biometricAuthService.isCoordinatedAuthenticationInProgress() ||
+                navigationStateManager.isFaceIDAuthInProgress()) {
+              console.log('[IntroScreen] Authentication started during network check, aborting navigation');
+              return;
+            }
             
             setDestinationScreen(finalDestination);
             
@@ -260,6 +330,14 @@ export default function IntroScreen() {
             setTimeout(() => {
               // Early exit if component unmounted
               if (!isMounted) return;
+              
+              // Final authentication state check before navigation
+              if (authenticationOrchestrator.isAuthenticationInProgress() || 
+                  biometricAuthService.isCoordinatedAuthenticationInProgress() ||
+                  navigationStateManager.isFaceIDAuthInProgress()) {
+                console.log('[IntroScreen] Authentication in progress, skipping navigation');
+                return;
+              }
               
               if (finalDestination === 'MainTabs') {
                 startTransitionToMainTabs();
@@ -328,25 +406,34 @@ export default function IntroScreen() {
     
     // ✅ ULTIMATE FAILSAFE: If auth check gets completely stuck, force navigation to login
     const ultimateFailsafe = setTimeout(() => {
-      console.warn('[IntroScreen] ULTIMATE FAILSAFE: Auth check took too long, forcing navigation to LoginOptions');
+      console.warn('[IntroScreen] ULTIMATE FAILSAFE: Auth check took too long, forcing navigation', {
+        isLoggedIn,
+        walletAddress,
+        authOrchestratorInProgress: authenticationOrchestrator.isAuthenticationInProgress(),
+        biometricServiceInProgress: biometricAuthService.isCoordinatedAuthenticationInProgress(),
+        faceIDInProgress: navigationStateManager.isFaceIDAuthInProgress(),
+        navigationReady: (navigation as any)?.isReady?.() !== false
+      });
       try {
         // Only navigate if navigation is ready and no other auth processes are running
         if ((navigation as any)?.isReady?.() !== false && 
             !authenticationOrchestrator.isAuthenticationInProgress() &&
+            !biometricAuthService.isCoordinatedAuthenticationInProgress() &&
             !navigationStateManager.isFaceIDAuthInProgress()) {
           // Determine appropriate fallback screen based on auth state
-          const fallbackScreen = isLoggedIn ? 'MainTabs' : 'LoginOptions';
+          const fallbackScreen = (isLoggedIn && walletAddress) ? 'MainTabs' : 'LoginOptions';
+          console.log('[IntroScreen] FAILSAFE: Navigating to', fallbackScreen);
           navigation.reset({
             index: 0,
             routes: [{ name: fallbackScreen }],
           });
         } else {
-          console.log('[IntroScreen] Skipping failsafe navigation - auth in progress or navigation not ready');
+          console.log('[IntroScreen] FAILSAFE: Skipping navigation - auth in progress or navigation not ready');
         }
       } catch (error) {
-        console.error('[IntroScreen] Failsafe navigation error:', error);
+        console.error('[IntroScreen] FAILSAFE: Navigation error:', error);
       }
-    }, 8000); // Increased timeout to 8 seconds to allow more time for auth flows
+    }, 10000); // Increased timeout to 10 seconds to handle real device conditions
     
     InteractionManager3.runAfterInteractions(() => {
       checkAuthStatus().finally(() => {

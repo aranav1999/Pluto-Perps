@@ -1308,7 +1308,7 @@ export const Holdings: React.FC<HoldingsProps> = React.memo(({
                       <Text style={styles.cashTitle}>Open Positions</Text>
                     </View>
 
-                    <View style={{ marginTop: 16, flex: 1 }}>
+                    <View style={{ marginTop: 2, flex: 1 }}>
                       {perpsPositionsContent}
                     </View>
                   </View>
