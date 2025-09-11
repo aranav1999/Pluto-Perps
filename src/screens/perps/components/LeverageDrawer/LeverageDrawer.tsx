@@ -473,7 +473,7 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
 
     // Button animations now handled by UnifiedButton component
 
-    // Reset leverage to 1.0 when drawer opens
+    // Reset leverage to 1.0 when drawer opens, and cleanup when it closes
     useEffect(() => {
         if (visible) {
             console.log('📊 LeverageDrawer: Resetting leverage to 1.0x on drawer open');
@@ -491,6 +491,10 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
             scrollToLeverageValue(1.0, false);
             
             // Reset internal loading state when drawer opens
+            setInternalIsLoading(false);
+        } else {
+            // When drawer closes, ensure internal loading state is reset
+            console.log('📊 LeverageDrawer: Drawer closing, resetting internal loading state');
             setInternalIsLoading(false);
         }
     }, [visible, scrollToLeverageValue]);
@@ -844,9 +848,10 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
             console.log('❌ LeverageDrawer: Order blocked - insufficient collateral');
             console.log(`❌ Order Amount: $${orderAmount.toFixed(2)}, Free Collateral: $${freeCollateral.toFixed(2)}`);
 
-            // Throw user-friendly error message that will be caught by outer try-catch
+            // Show user-friendly error message
             const errorMessage = `Insufficient funds. You need $${orderAmount.toFixed(2)} but only have $${freeCollateral.toFixed(2)} available. Try reducing your order amount or depositing more funds.`;
-            throw new Error(errorMessage);
+            showToast(errorMessage, true); // Show error toast
+            return; // Exit early without setting loading state
         }
 
         try {
@@ -877,12 +882,21 @@ const LeverageDrawer: React.FC<LeverageDrawerProps> = ({
 
                 console.log('🟢 LeverageDrawer: Order successful, parent will handle navigation');
             } else {
-                console.log('🟢 LeverageDrawer: Order failed, keeping drawer open');
+                console.log('🔴 LeverageDrawer: Order failed, resetting slider state');
                 setInternalIsLoading(false); // Reset internal loading on failure
+                
+                // Show error toast if there's a failure message
+                if (result.message) {
+                    showToast(result.message, true);
+                }
             }
         } catch (error) {
-            console.error('🟢 LeverageDrawer: Order placement error:', error);
+            console.error('🔴 LeverageDrawer: Order placement error:', error);
             setInternalIsLoading(false); // Reset internal loading on error
+            
+            // Show error toast
+            const errorMessage = error instanceof Error ? error.message : 'Order placement failed. Please try again.';
+            showToast(errorMessage, true);
         }
     };
 

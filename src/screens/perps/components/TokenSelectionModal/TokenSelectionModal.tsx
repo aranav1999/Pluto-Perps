@@ -8,6 +8,7 @@ import {
 } from 'react-native';
 import styles from './styles';
 import { TokenInfo } from '@/modules/data-module/types/tokenTypes';
+import { formatPriceWithSubscript } from '@/shared/utils/priceFormatting';
 
 interface TokenSelectionModalProps {
   visible: boolean;
@@ -104,7 +105,7 @@ const TokenSelectionModal: React.FC<TokenSelectionModalProps> = ({
     } else {
       return {
         amount: walletBalances[token.symbol]?.balance || `0.00 ${token.symbol}`,
-        usd: `$${walletBalances[token.symbol]?.usdValue?.toFixed(2) || '0.00'}`,
+        usd: formatPriceWithSubscript(walletBalances[token.symbol]?.usdValue || 0),
       };
     }
   };

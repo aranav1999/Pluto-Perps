@@ -15,6 +15,7 @@ import TYPOGRAPHY from '@/assets/typography';
 import { TokenInfo } from '@/modules/data-module';
 import { usePortfolioTokenSearch } from '@/modules/data-module/hooks/usePortfolioTokenSearch';
 import { Shimmer, formatDisplayNumber } from './SwapComponents';
+import { formatPriceWithSubscript } from '@/shared/utils/priceFormatting';
 import { BaseDrawer } from '@/shared/components/drawers';
 import { styles } from './SelectTokenModalStyles';
 import { useAppSelector } from '@/shared/hooks/useReduxHooks';
@@ -84,7 +85,7 @@ const TokenItem = memo(({
     try {
       const price = Number(item?.price);
       if (isNaN(price) || price <= 0) return null;
-      return formatDisplayNumber(price);
+      return formatPriceWithSubscript(price);
     } catch {
       return null;
     }
@@ -175,7 +176,7 @@ const TokenItem = memo(({
               styles.tokenName,
               isDisabled && { color: COLORS.errorRed + '60' }
             ]} numberOfLines={1} ellipsizeMode="tail">
-              ${tokenPrice}{'   '}
+              {tokenPrice}{'   '}
               {/* {priceChange && (
                 <Text style={[
                   styles.tokenChange,
@@ -209,7 +210,7 @@ const TokenItem = memo(({
                     isDisabled && { opacity: 0.5 }
                   ]}
                 >
-                  ~{" "}${formatDisplayNumber(Number(tokenPrice) * Number(tokenBalance))}
+                  ~{" "}{formatPriceWithSubscript((Number(item?.price) || 0) * Number(tokenBalance))}
                 </Text>
               )}
             </View>

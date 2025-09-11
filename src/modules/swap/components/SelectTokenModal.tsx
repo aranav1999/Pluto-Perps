@@ -13,8 +13,18 @@ import { SvgUri } from 'react-native-svg';
 import { BaseDrawer } from '@/shared/components/drawers';
 import COLORS from '@/assets/colors';
 import TYPOGRAPHY from '@/assets/typography';
-import { TokenInfo, useTokenSearch } from '@/modules/data-module';
+import { TokenInfo } from '@/modules/data-module';
+import { useAppSelector, useAppDispatch } from '@/shared/hooks/useReduxHooks';
+import { useSearchWebSocket } from '@/shared/hooks/useUnifiedWebSocket';
+import { 
+  setSearchQuery, 
+  clearSearch, 
+  searchTokensApi, 
+  searchTokensJupiterUltraApi,
+  fetchTrendingTokens 
+} from '@/shared/state/searchTokens/reducer';
 import { Shimmer, formatDisplayNumber } from './SwapComponents';
+import { formatPriceWithSubscript } from '@/shared/utils/priceFormatting';
 import { styles } from './SelectTokenModalStyles';
 
 // Memoized Token item skeleton for loading states
@@ -63,7 +73,7 @@ const TokenItem = memo(({
     try {
       const price = Number(item?.price);
       if (isNaN(price) || price <= 0) return null;
-      return formatDisplayNumber(price);
+      return formatPriceWithSubscript(price);
     } catch {
       return null;
     }
@@ -139,7 +149,7 @@ const TokenItem = memo(({
                 styles.tokenPrice,
                 isDisabled && { color: COLORS.errorRed + '60' }
               ]}>
-                ${tokenPrice}
+                {tokenPrice}
               </Text>
             )}
           </View>
@@ -194,17 +204,30 @@ const SelectTokenModal = memo(({
   onTokenSelected,
   disabledToken
 }: SelectTokenModalProps) => {
-  // Use the enhanced token search hook with debounce
+  const dispatch = useAppDispatch();
+
+  // Get tokens from Redux state (same as SearchScreen)
   const {
-    tokens,
-    loading,
-    error,
+    filteredTokens,
+    searchLoading,
+    searchError,
     searchQuery,
-    setSearchQuery,
-    loadMore,
-    refresh,
-    isRefreshing
-  } = useTokenSearch('', 500);
+    isSearchingApi,
+    hasSearched,
+    webSocketStatus,
+    isUsingWebSocket
+  } = useAppSelector((state) => state.searchTokens);
+
+  // Use the same ICM stream as SearchScreen
+  const {
+    isConnected: isWebSocketConnected,
+    connectionStatus,
+    forceReconnect
+  } = useSearchWebSocket({
+    selectedFilter: 'trending', // Default to trending for token selection
+    watchlistTokens: [], // No watchlist needed for token selection
+    autoConnect: visible, // Only connect when modal is visible
+  });
 
   // State to track token selection in progress (prevent double-taps)
   const [selecting, setSelecting] = useState(false);
@@ -215,6 +238,9 @@ const SelectTokenModal = memo(({
   // Token selection timeout
   const selectionTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
+  // Search timeout for API fallback
+  const searchTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+
   // Track if modal has been opened before to manage initial state
   const hasBeenOpenedRef = useRef(false);
 
@@ -224,46 +250,88 @@ const SelectTokenModal = memo(({
       if (selectionTimeoutRef.current) {
         clearTimeout(selectionTimeoutRef.current);
       }
+      if (searchTimeoutRef.current) {
+        clearTimeout(searchTimeoutRef.current);
+      }
     };
   }, []);
 
   // Reset states when modal visibility changes
   useEffect(() => {
     if (visible) {
-      // Only refresh if this is the first time opening or if we need to
+      // Initialize trending data if needed (same as SearchScreen)
       if (!hasBeenOpenedRef.current) {
         hasBeenOpenedRef.current = true;
-        refresh();
+        
+        // Fetch trending tokens if none exist and WebSocket isn't providing data
+        if (filteredTokens.length === 0 && !isWebSocketConnected) {
+          dispatch(fetchTrendingTokens({ source: 'api', forceUpdate: false }));
+        }
       }
     } else {
       // Clear search and reset selection states when modal closes
       setInputValue('');
-      setSearchQuery('');
+      dispatch(clearSearch());
       setSelecting(false);
 
       if (selectionTimeoutRef.current) {
         clearTimeout(selectionTimeoutRef.current);
         selectionTimeoutRef.current = null;
       }
+      if (searchTimeoutRef.current) {
+        clearTimeout(searchTimeoutRef.current);
+        searchTimeoutRef.current = null;
+      }
     }
-  }, [visible, refresh, setSearchQuery]);
+  }, [visible, dispatch, filteredTokens.length, isWebSocketConnected]);
+
+  // Handle API search when no local results are found (same as SearchScreen)
+  useEffect(() => {
+    if (isSearchingApi && searchQuery.trim()) {
+      // Clear any existing timeout
+      if (searchTimeoutRef.current) {
+        clearTimeout(searchTimeoutRef.current);
+      }
+
+      // Debounce API search by 500ms
+      searchTimeoutRef.current = setTimeout(async () => {
+        console.log('🔍 SelectTokenModal: No local results found, searching Birdeye API for:', searchQuery);
+
+        // First try the regular Birdeye API search
+        const birdeyeSearchAction = await dispatch(searchTokensApi(searchQuery));
+
+        // If Birdeye search returns empty results, try Jupiter Ultra as fallback
+        if (searchTokensApi.fulfilled.match(birdeyeSearchAction) && birdeyeSearchAction.payload.length === 0) {
+          console.log('🔍 SelectTokenModal: Birdeye API returned empty results, trying Jupiter Ultra as fallback for:', searchQuery);
+          dispatch(searchTokensJupiterUltraApi(searchQuery));
+        }
+      }, 500);
+    }
+
+    // Cleanup for search timeout
+    return () => {
+      if (searchTimeoutRef.current) {
+        clearTimeout(searchTimeoutRef.current);
+        searchTimeoutRef.current = null;
+      }
+    };
+  }, [isSearchingApi, searchQuery, dispatch]);
 
   /**
    * Handles search input changes
    */
   const handleSearchChange = useCallback((text: string) => {
     setInputValue(text);
-    setSearchQuery(text);
-  }, [setSearchQuery]);
+    dispatch(setSearchQuery(text));
+  }, [dispatch]);
 
   /**
-   * Handles end of list reached to load more tokens
+   * Handle refresh (fetch fresh data from API)
    */
-  const handleEndReached = useCallback(() => {
-    if (!loading && tokens.length > 0) {
-      loadMore();
-    }
-  }, [loading, tokens.length, loadMore]);
+  const handleRefresh = useCallback(() => {
+    console.log('🔄 SelectTokenModal: Manual refresh triggered');
+    dispatch(fetchTrendingTokens({ source: 'api', forceUpdate: true }));
+  }, [dispatch]);
 
   /**
    * Enhanced token selection handler with smooth flow
@@ -306,20 +374,20 @@ const SelectTokenModal = memo(({
    * Renders a loading indicator at the bottom when loading more tokens
    */
   const renderFooter = useCallback(() => {
-    if (!loading && !isRefreshing) return null;
+    if (!searchLoading) return null;
 
     return (
       <View style={styles.loadingFooter}>
         <ActivityIndicator size="small" color={COLORS.brandPrimary} />
       </View>
     );
-  }, [loading, isRefreshing]);
+  }, [searchLoading]);
 
   /**
    * Render popular tokens section
    */
   const renderPopularTokensHeader = useCallback(() => {
-    if (inputValue.trim() !== '' || tokens.length === 0) return null;
+    if (inputValue.trim() !== '' || filteredTokens.length === 0) return null;
 
     return (
       <View style={styles.favoriteHeader}>
@@ -327,7 +395,7 @@ const SelectTokenModal = memo(({
         <Text style={styles.favoriteHeaderText}>Popular Tokens</Text>
       </View>
     );
-  }, [inputValue, tokens.length]);
+  }, [inputValue, filteredTokens.length]);
 
   /**
    * Render skeleton loaders when initially loading
@@ -352,22 +420,22 @@ const SelectTokenModal = memo(({
     <View style={styles.emptyContainer}>
       <View style={styles.emptyIcon}>
         <FontAwesome5
-          name={error ? "exclamation-triangle" : inputValue ? "search" : "coins"}
+          name={searchError ? "exclamation-triangle" : inputValue ? "search" : "coins"}
           size={48}
           color={COLORS.greyMid}
         />
       </View>
       <Text style={styles.emptyText}>
-        {error ? `Unable to load tokens` :
+        {searchError ? `Unable to load tokens` :
           inputValue ? `No tokens found for "${inputValue}"` :
             'No tokens available'}
       </Text>
       <Text style={styles.emptySubtext}>
-        {error ? 'Please check your connection and try again' :
+        {searchError ? 'Please check your connection and try again' :
           inputValue ? 'Try searching with a different term' :
             'Pull down to refresh or try again later'}
       </Text>
-      {error && (
+      {searchError && (
         <TouchableOpacity
           style={{
             marginTop: 20,
@@ -376,21 +444,21 @@ const SelectTokenModal = memo(({
             backgroundColor: COLORS.brandPrimary,
             borderRadius: 12,
           }}
-          onPress={refresh}
+          onPress={handleRefresh}
         >
           <Text style={{ color: COLORS.white, fontWeight: '600' }}>Try Again</Text>
         </TouchableOpacity>
       )}
     </View>
-  ), [error, inputValue, refresh]);
+  ), [searchError, inputValue, handleRefresh]);
 
 
 
   // Filter out the token already selected on the other side
-  const filteredTokens = React.useMemo(() => {
-    if (!disabledToken) return tokens;
-    return tokens.filter((t: TokenInfo) => t.address !== disabledToken.address);
-  }, [tokens, disabledToken?.address]);
+  const availableTokens = React.useMemo(() => {
+    if (!disabledToken) return filteredTokens;
+    return filteredTokens.filter((t: TokenInfo) => t.address !== disabledToken.address);
+  }, [filteredTokens, disabledToken?.address]);
 
   return (
     <BaseDrawer
@@ -433,26 +501,24 @@ const SelectTokenModal = memo(({
       </View>
 
       {/* Token List */}
-      {loading && filteredTokens.length === 0 ? (
+      {searchLoading && availableTokens.length === 0 ? (
         renderSkeletonLoaders()
       ) : (
         <FlatList
-          data={filteredTokens}
+          data={availableTokens}
           keyExtractor={keyExtractor}
           renderItem={renderItem}
           style={styles.flatListContainer}
           contentContainerStyle={[
             styles.listContentContainer,
-            filteredTokens.length === 0 && { justifyContent: 'center', flex: 1 }
+            availableTokens.length === 0 && { justifyContent: 'center', flex: 1 }
           ]}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
-          onEndReached={handleEndReached}
-          onEndReachedThreshold={0.5}
           ListHeaderComponent={renderPopularTokensHeader}
           ListFooterComponent={renderFooter}
-          refreshing={isRefreshing}
-          onRefresh={refresh}
+          refreshing={searchLoading}
+          onRefresh={handleRefresh}
           ListEmptyComponent={ListEmptyComponent}
           removeClippedSubviews={true}
           maxToRenderPerBatch={15}
