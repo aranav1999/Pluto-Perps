@@ -684,19 +684,36 @@ const CustomTabBar = ({ state, navigation }: any) => {
                 ]}>
                 <BlurView
                   tint="light"
-                  intensity={20}
+                  intensity={30}
                   style={styles.bubbleContent}
                 />
+                {/* Enhanced glass bubble background */}
+                <View style={styles.bubbleGlassBackground} />
+                
+                
+                {/* Bottom glow */}
                 <LinearGradient
                   colors={[
-                    'rgba(255, 255, 255, 0.35)',
-                    'rgba(255, 255, 255, 0.2)',
-                    'rgba(255, 255, 255, 0.03)',
                     'transparent',
+                    'rgba(58, 193, 225, 0.15)',
+                    'rgba(58, 193, 225, 0.25)',
+                    'rgba(58, 193, 225, 0.3)',
                   ]}
-                  start={{ x: 0, y: 1 }}
-                  end={{ x: 0, y: 0 }}
-                  style={styles.bottomToTopGradient}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 0, y: 1 }}
+                  style={styles.bubbleBottomGlow}
+                />
+                
+                {/* Side highlights */}
+                <LinearGradient
+                  colors={[
+                    'rgba(255, 255, 255, 0.3)',
+                    'transparent',
+                    'rgba(255, 255, 255, 0.3)',
+                  ]}
+                  start={{ x: 0, y: 0.5 }}
+                  end={{ x: 1, y: 0.5 }}
+                  style={styles.bubbleSideShine}
                 />
               </Animated.View>
 
@@ -1139,9 +1156,37 @@ const styles = StyleSheet.create({
     bottom: 4,
     borderRadius: 22,
     overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.2)',
   },
   bubbleContent: {
     ...StyleSheet.absoluteFillObject,
+  },
+  bubbleGlassBackground: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+    borderRadius: 22,
+  },
+  bubbleBottomGlow: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    height: '60%',
+    borderRadius: 22,
+  },
+  bubbleSideShine: {
+    position: 'absolute',
+    top: '20%',
+    bottom: '20%',
+    left: 0,
+    right: 0,
+    borderRadius: 22,
+    opacity: 0.2,
   },
   bubbleHighlight: {
     ...StyleSheet.absoluteFillObject,
