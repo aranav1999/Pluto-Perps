@@ -506,6 +506,15 @@ export function useAuth() {
           // Continue with cleanup even if SDK logout fails
         }
         
+        // ✅ CACHE CLEARING: Clear biometric auth setting on logout
+        try {
+          const { biometricAuthService } = require('@/shared/services/biometricAuthService');
+          await biometricAuthService.disableBiometricAuth();
+          console.log('[useAuth] Biometric auth disabled on logout');
+        } catch (biometricError) {
+          console.warn('[useAuth] Failed to clear biometric auth (non-critical):', biometricError);
+        }
+        
         // Analytics cleanup
         analytics.resetUser();
         
@@ -585,6 +594,15 @@ export function useAuth() {
       try {
         // ✅ CLEAN: Skip orchestrator reset - using simple approach
         
+        // ✅ CACHE CLEARING: Clear biometric auth setting on logout
+        try {
+          const { biometricAuthService } = require('@/shared/services/biometricAuthService');
+          await biometricAuthService.disableBiometricAuth();
+          console.log('[useAuth] Biometric auth disabled on MWA logout');
+        } catch (biometricError) {
+          console.warn('[useAuth] Failed to clear biometric auth (non-critical):', biometricError);
+        }
+        
         // Analytics cleanup
         analytics.resetUser();
         
@@ -625,6 +643,15 @@ export function useAuth() {
     });
     
     try {
+      // ✅ CACHE CLEARING: Clear biometric auth setting on logout
+      try {
+        const { biometricAuthService } = require('@/shared/services/biometricAuthService');
+        await biometricAuthService.disableBiometricAuth();
+        console.log('[useAuth] Biometric auth disabled on safe logout');
+      } catch (biometricError) {
+        console.warn('[useAuth] Failed to clear biometric auth (non-critical):', biometricError);
+      }
+      
       // Analytics cleanup
       analytics.resetUser();
       
