@@ -476,6 +476,10 @@ export default function SearchScreen() {
 
   // ✅ NEW: Pull-to-refresh state
   const [isRefreshing, setIsRefreshing] = useState(false);
+  
+  // Stable skeleton state to prevent excessive mounting/unmounting
+  const [showSkeletons, setShowSkeletons] = useState(false);
+  const skeletonTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
   // Computed tokens based on selected filter
   const displayTokens = useMemo(() => {
@@ -967,9 +971,42 @@ export default function SearchScreen() {
     watchlistDataLoading
   ]);
 
+  // Stable skeleton management to prevent animation leaks
+  useEffect(() => {
+    const shouldShow = shouldShowSkeletons();
+    
+    if (shouldShow && !showSkeletons) {
+      // Show skeletons immediately when needed
+      setShowSkeletons(true);
+      if (skeletonTimeoutRef.current) {
+        clearTimeout(skeletonTimeoutRef.current);
+        skeletonTimeoutRef.current = null;
+      }
+    } else if (!shouldShow && showSkeletons) {
+      // Hide skeletons with a delay to prevent flicker
+      if (skeletonTimeoutRef.current) {
+        clearTimeout(skeletonTimeoutRef.current);
+      }
+      skeletonTimeoutRef.current = setTimeout(() => {
+        setShowSkeletons(false);
+        skeletonTimeoutRef.current = null;
+      }, 300); // 300ms delay before hiding
+    }
+  }, [shouldShowSkeletons, showSkeletons]);
+
+  // Cleanup skeleton timeout
+  useEffect(() => {
+    return () => {
+      if (skeletonTimeoutRef.current) {
+        clearTimeout(skeletonTimeoutRef.current);
+        skeletonTimeoutRef.current = null;
+      }
+    };
+  }, []);
+
   const renderEmptyState = () => {
-    // Show skeletons during loading states
-    if (shouldShowSkeletons()) {
+    // Show skeletons during loading states using stable state
+    if (showSkeletons) {
       const skeletonCount = searchQuery.trim() ? 15 : 12; // More skeletons for search results
       return (
         <View style={styles.skeletonContainer}>
@@ -1177,10 +1214,8 @@ export default function SearchScreen() {
 
   const handleFilterSelect = useCallback((filter: 'trending' | 'watchlist') => {
     doLightHaptic();
-    // If user had an active search, clear it so dropdown results take over immediately
-    if (searchQuery.trim()) {
-      dispatch(clearSearch());
-    }
+    // Don't clear search when switching filters - let user keep their query
+    // The filtered results will update based on the new filter automatically
 
     startTransition(() => {
       setSelectedFilter(filter);
@@ -1372,7 +1407,7 @@ export default function SearchScreen() {
         )}
 
         {/* Token List */}
-        {displayTokens.length > 0 && !shouldShowSkeletons() ? (
+        {displayTokens.length > 0 && !showSkeletons ? (
           <View style={styles.tableContainer}>
             <FlatList
               data={displayTokens}

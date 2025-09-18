@@ -283,7 +283,7 @@ const SelectTokenModal = memo(({
         searchTimeoutRef.current = null;
       }
     }
-  }, [visible, dispatch, filteredTokens.length, isWebSocketConnected]);
+  }, [visible, dispatch, isWebSocketConnected]);
 
   // Handle API search when no local results are found (same as SearchScreen)
   useEffect(() => {

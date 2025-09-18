@@ -508,24 +508,22 @@ export default function SwapScreen() {
 
                   {/* Centered Amount Input Section */}
                   <View style={styles.insideAmountShowingSection}>
-                    <AnimatedNumber
-                      value={`${inputValue || '0'}`}
+                    <Text
                       style={[
                         styles.insideAmountValue,
                         hasInsufficientBalance && {color: COLORS.errorRed},
-                      ]}
-                      animationDuration={500}
-                    />
-                    <AnimatedNumber
-                      value={calculateUsdValue(inputValue, currentTokenPrice)}
+                      ]}>
+                      {inputValue || '0'}
+                    </Text>
+                    <Text
                       style={[
                         styles.insideAmountFiat,
                         hasInsufficientBalance && {
                           color: COLORS.errorRed + '80',
                         },
-                      ]}
-                      animationDuration={500}
-                    />
+                      ]}>
+                      {calculateUsdValue(inputValue, currentTokenPrice)}
+                    </Text>
 
                     {/* Subtle Insufficient Balance Warning */}
                     <Animated.View

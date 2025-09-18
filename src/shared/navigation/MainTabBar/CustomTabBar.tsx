@@ -1,4 +1,4 @@
-import React, { useRef, useEffect, useState } from 'react';
+import React, { useRef, useEffect, useState, useCallback } from 'react';
 import { StyleSheet, Animated, Easing, View, TouchableOpacity, TextInput, Alert, useWindowDimensions, Keyboard, Platform } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { BlurView } from 'expo-blur';
@@ -6,7 +6,7 @@ import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Voice from '@react-native-voice/voice';
 import { useAppSelector, useAppDispatch } from '@/shared/hooks/useReduxHooks';
-import { setSearchQuery, clearSearch } from '@/shared/state/searchTokens/reducer';
+import { setSearchQuery, setTypingState, clearSearch } from '@/shared/state/searchTokens/reducer';
 import AnimatedTabIcon from '../AnimatedTabIcon';
 import { AnimatedSearchIcon } from './AnimatedIcons';
 
@@ -40,6 +40,9 @@ const CustomTabBar = ({ state, navigation }: any) => {
   const [isSearchExpanded, setIsSearchExpanded] = useState(false);
   const [previousTabIndex, setPreviousTabIndex] = useState(0); // Track the tab that was active before search
   const [isCollapsing, setIsCollapsing] = useState(false); // Track collapse animation state
+  
+  // Local input value to prevent Redux interference
+  const [localSearchValue, setLocalSearchValue] = useState(searchQuery);
 
   // Perps expansion state removed - no longer needed
 
@@ -140,7 +143,7 @@ const CustomTabBar = ({ state, navigation }: any) => {
     ]).start();
   };
 
-  const collapseSearch = () => {
+  const collapseSearch = useCallback(() => {
     setIsCollapsing(true);
     // Set search expanded to false immediately so icons render
     setIsSearchExpanded(false);
@@ -204,7 +207,21 @@ const CustomTabBar = ({ state, navigation }: any) => {
       // Only clear the collapsing state after animation completes
       setIsCollapsing(false);
     });
-  };
+  }, [
+    state.routes,
+    state.index,
+    tabLayouts,
+    mainTabs,
+    bubbleX,
+    bubbleWidth,
+    bubbleOpacity,
+    bubbleScale,
+    searchInputOpacity,
+    mainDockWidth,
+    searchDockWidth,
+    mainDockInitialWidth,
+    searchDockInitialWidth
+  ]);
 
   // Perps animation functions removed - no longer needed
 
@@ -217,6 +234,16 @@ const CustomTabBar = ({ state, navigation }: any) => {
       return () => clearTimeout(timer);
     }
   }, [userActivatedTab]);
+
+  // Cleanup typing timeout on unmount
+  useEffect(() => {
+    return () => {
+      if (typingTimeoutRef.current) {
+        clearTimeout(typingTimeoutRef.current);
+        typingTimeoutRef.current = null;
+      }
+    };
+  }, []);
 
   // Smooth slide bubble animation with bounce effect
   useEffect(() => {
@@ -355,14 +382,42 @@ const CustomTabBar = ({ state, navigation }: any) => {
     }
   };
 
+  // Track typing state to prevent WebSocket interference
+  const typingTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  
+  // Sync local value with Redux when Redux changes (but not during typing)
+  useEffect(() => {
+    if (!typingTimeoutRef.current) {
+      // Only sync when user is not actively typing
+      setLocalSearchValue(searchQuery);
+    }
+  }, [searchQuery]);
+  
   // Search input handlers
-  const handleSearchChange = (text: string) => {
+  const handleSearchChange = useCallback((text: string) => {
+    // Update local value immediately for responsive UI
+    setLocalSearchValue(text);
+    
+    // Update Redux state immediately for search functionality
     dispatch(setSearchQuery(text));
-  };
+    
+    // Clear any existing timeout
+    if (typingTimeoutRef.current) {
+      clearTimeout(typingTimeoutRef.current);
+    }
+    
+    // Set typing timeout to prevent WebSocket interference during typing
+    typingTimeoutRef.current = setTimeout(() => {
+      // User has stopped typing, allow WebSocket updates to filteredTokens
+      dispatch(setTypingState(false));
+      typingTimeoutRef.current = null;
+    }, 500); // Increased to 500ms for better stability
+  }, [dispatch]);
 
-  const handleClearSearch = () => {
+  const handleClearSearch = useCallback(() => {
+    setLocalSearchValue('');
     dispatch(clearSearch());
-  };
+  }, [dispatch]);
 
   // Voice search state
   const [isListening, setIsListening] = useState(false);
@@ -851,18 +906,21 @@ const CustomTabBar = ({ state, navigation }: any) => {
                     { opacity: searchInputOpacity },
                   ]}>
                   <TextInput
+                    key="search-input" // Stable key to prevent re-mounting
                     style={styles.searchInput}
                     placeholder="Search by name, ticker, or CA…"
                     placeholderTextColor={COLORS.greyMid}
-                    value={searchQuery}
+                    value={localSearchValue}
                     onChangeText={handleSearchChange}
                     autoFocus={false}
                     autoCorrect={false}
                     autoCapitalize="none"
                     keyboardAppearance="dark"
+                    selectTextOnFocus={false}
+                    blurOnSubmit={false}
                   />
                 </Animated.View>
-                {searchQuery.length > 0 ? (
+                {localSearchValue.length > 0 ? (
                   <TouchableOpacity
                     onPress={handleClearSearch}
                     style={styles.clearSearchButton}>

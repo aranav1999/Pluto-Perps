@@ -33,6 +33,9 @@ export interface SearchTokensState {
   trendingLoading: boolean;
   trendingError: string | null;
   
+  // Typing state to prevent WebSocket interference
+  isTyping: boolean;
+  
   // NEW: Data source tracking
   trendingDataSource: DataSource | null;
   trendingLastUpdate: number | null;
@@ -72,6 +75,7 @@ const initialState: SearchTokensState = {
   trendingTokens: [],
   trendingLoading: false,
   trendingError: null,
+  isTyping: false,
   trendingDataSource: null,
   trendingLastUpdate: null,
   
@@ -283,15 +287,24 @@ const searchTokensSlice = createSlice({
   initialState,
   reducers: {
     setSearchQuery: (state, action: PayloadAction<string>) => {
-      state.searchQuery = action.payload;
-      state.hasSearched = action.payload.trim().length > 0;
+      const newQuery = action.payload;
+      
+      // Prevent unnecessary updates if query hasn't changed
+      if (state.searchQuery === newQuery) {
+        return;
+      }
+      
+      state.searchQuery = newQuery;
+      state.hasSearched = newQuery.trim().length > 0;
+      state.isTyping = true; // Mark as typing when search query changes
       
       // Filter trending tokens locally first
-      if (action.payload.trim() === '') {
+      if (newQuery.trim() === '') {
         state.filteredTokens = state.trendingTokens;
         state.isSearchingApi = false;
+        state.isTyping = false; // Not typing when clearing
       } else {
-        const query = action.payload.toLowerCase();
+        const query = newQuery.toLowerCase();
         const filtered = state.trendingTokens.filter(token =>
           token.name.toLowerCase().includes(query) ||
           token.symbol.toLowerCase().includes(query)
@@ -304,9 +317,14 @@ const searchTokensSlice = createSlice({
       }
     },
     
+    setTypingState: (state, action: PayloadAction<boolean>) => {
+      state.isTyping = action.payload;
+    },
+    
     clearSearch: (state) => {
       state.searchQuery = '';
       state.hasSearched = false;
+      state.isTyping = false;
       state.isSearchingApi = false;
       state.searchResults = [];
       state.searchError = null;
@@ -457,11 +475,11 @@ const searchTokensSlice = createSlice({
       state.trendingDataSource = 'websocket'; // Mark as WebSocket enhanced
       state.trendingLastUpdate = now;
       
-      // Update filtered tokens if no search query
+      // Update filtered tokens if no search query OR user is not actively typing
       if (!state.hasSearched) {
         state.filteredTokens = finalTokens;
-      } else {
-        // Re-apply search filter with enhanced data
+      } else if (!state.isTyping) {
+        // Only re-apply search filter when user is not typing to prevent interference
         const query = state.searchQuery.toLowerCase();
         const filtered = finalTokens.filter(token =>
           token.name.toLowerCase().includes(query) ||
@@ -709,6 +727,7 @@ const searchTokensSlice = createSlice({
 
 export const {
   setSearchQuery,
+  setTypingState,
   clearSearch,
   resetSearchState,
   setWebSocketStatus,
