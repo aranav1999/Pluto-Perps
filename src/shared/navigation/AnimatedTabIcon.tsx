@@ -12,6 +12,7 @@ type AnimatedTabIconProps = {
   lottieSource?: any; // Lottie animation source
   useLottie?: boolean; // Whether to use Lottie instead of SVG
   userActivated?: boolean; // Whether this tab was just activated by user
+  customColor?: string; // Custom color override for special cases
 };
 
 function AnimatedTabIcon({
@@ -23,6 +24,7 @@ function AnimatedTabIcon({
   lottieSource,
   useLottie = false,
   userActivated = false,
+  customColor,
 }: AnimatedTabIconProps) {
   const animation = useRef(new Animated.Value(focused ? 1 : 0)).current;
   const lottieRef = useRef<LottieView>(null);
@@ -71,19 +73,19 @@ function AnimatedTabIcon({
           colorFilters={[
             {
               keypath: "**",
-              color: focused ? COLORS.brandPrimary : COLORS.tabIconInactive,
+              color: customColor || (focused ? COLORS.brandPrimary : COLORS.tabIconInactive),
             },
             {
               keypath: "*.**.Fill 1",
-              color: focused ? COLORS.brandPrimary : COLORS.tabIconInactive,
+              color: customColor || (focused ? COLORS.brandPrimary : COLORS.tabIconInactive),
             },
             {
               keypath: "*.**.Stroke 1",
-              color: focused ? COLORS.brandPrimary : COLORS.tabIconInactive,
+              color: customColor || (focused ? COLORS.brandPrimary : COLORS.tabIconInactive),
             },
             {
               keypath: "*.**.Stroke 2",
-              color: focused ? COLORS.brandPrimary : COLORS.tabIconInactive,
+              color: customColor || (focused ? COLORS.brandPrimary : COLORS.tabIconInactive),
             }
           ]}
         />

@@ -4,6 +4,9 @@ import { Buffer } from 'buffer';
 global.Buffer = Buffer;
 
 import 'react-native-gesture-handler';
+import { LogBox } from 'react-native';
+
+LogBox.ignoreAllLogs();
 import React, { useEffect, useState } from 'react';
 import { Provider as ReduxProvider } from 'react-redux';
 import { NavigationContainer } from '@react-navigation/native';

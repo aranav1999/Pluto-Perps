@@ -2,7 +2,6 @@ import React from 'react';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { View } from 'react-native';
 
-import SwapScreen from '@/modules/swap/screens/SwapScreen';
 import HomeScreen from '@/screens/Home/HomeScreen';
 import HistoryScreen from '@/screens/History/HistoryScreen';
 import SearchScreen from '@/screens/Search/SearchScreen';
@@ -26,7 +25,6 @@ export default function MainTabs() {
         backBehavior="none"
       >
         <Tab.Screen name="Home" component={HomeScreen} />
-        <Tab.Screen name="Swap" component={SwapScreen} />
         <Tab.Screen name="Perps" component={PerpsScreen} />
         <Tab.Screen name="History" component={HistoryScreen} />
         <Tab.Screen name="Search" component={SearchScreen} />
