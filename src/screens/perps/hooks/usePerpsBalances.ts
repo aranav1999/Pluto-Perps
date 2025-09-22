@@ -24,7 +24,7 @@ import {
   selectShouldFetchVerification,
 } from '@/shared/state/accountCache/selectors';
 import { PublicKey } from '@solana/web3.js';
-import { DepositFlowManager } from '@/services/depositFlowManager';
+import { DepositFlowManager } from '@/shared/services/depositFlowManager';
 import { useWithdrawFlow } from '@/shared/hooks/useWithdrawFlow';
 import { useDepositFlow } from '@/shared/hooks/useDepositFlow';
 

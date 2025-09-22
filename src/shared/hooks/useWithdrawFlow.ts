@@ -16,7 +16,7 @@ import {
   WithdrawResult, 
   WithdrawFlowError,
   WithdrawFlowServices
-} from '@/services/withdrawFlowManager';
+} from '@/shared/services/withdrawFlowManager';
 import { useWallet } from '@/modules/wallet-providers/hooks/useWallet';
 import { useDrift } from '@/modules/wallet-providers/hooks/useDriftClient';
 import { TokenInfo } from '@/modules/data-module/types/tokenTypes';

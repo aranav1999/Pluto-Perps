@@ -8,8 +8,8 @@ import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
 import { driftBalanceCache } from '@/shared/services/driftBalanceCache';
 import { dataPrefetchService } from '@/shared/services/dataPrefetchService';
 import { triggerPositionsRefresh } from '../perpsPositions';
-import type { WithdrawFlowState, WithdrawErrorType } from '@/services/withdrawFlowManager';
-import type { DepositFlowState, DepositErrorCode } from '@/services/depositFlowManager';
+import type { WithdrawFlowState, WithdrawErrorType } from '@/shared/services/withdrawFlowManager';
+import type { DepositFlowState, DepositErrorCode } from '@/shared/services/depositFlowManager';
 import { fetchUserPositions } from '@/shared/state/perpsPositions/reducer';
 import { createAccountCacheService } from '@/shared/hooks/useAccountCache';
 

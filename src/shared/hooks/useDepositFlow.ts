@@ -18,7 +18,7 @@ import {
   DepositFlowServices,
   BalanceRefreshRequestData,
   BackgroundBalanceRefreshCompletedData
-} from '@/services/depositFlowManager';
+} from '@/shared/services/depositFlowManager';
 import { useWallet } from '@/modules/wallet-providers/hooks/useWallet';
 import { useDrift } from '@/modules/wallet-providers/hooks/useDriftClient';
 import { TokenInfo } from '@/modules/data-module/types/tokenTypes';

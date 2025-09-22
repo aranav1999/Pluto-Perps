@@ -4,7 +4,7 @@ import { WebView } from 'react-native-webview';
 import LottieView from 'lottie-react-native';
 import { usePreloadedTradingView } from '@/shared/hooks/usePreloadedTradingView';
 
-import { getDriftDatafeedInstance } from '@/services/driftDatafeedService';
+import { getDriftDatafeedInstance } from '@/shared/services/driftDatafeedService';
 import { DriftChartDataProcessor } from '@/shared/utils/driftChartDataProcessor';
 import { unifiedDriftManager } from '@/shared/services/unifiedDriftManager';
 import COLORS from '@/assets/colors';

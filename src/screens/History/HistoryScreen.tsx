@@ -26,7 +26,7 @@ import { TokenInfo } from '@/modules/data-module/types/tokenTypes';
 import Icons from '@/assets/svgs';
 import { styles } from './styles';
 import EmptyState from './components/EmptyState';
-import { driftAccountTransactionHistory } from '@/services/driftAccountTransactionHistory';
+import { driftAccountTransactionHistory } from '@/shared/services/driftAccountTransactionHistory';
 
 // Animated skeleton item component
 const SkeletonItem = ({ index }: { index: number }) => {
